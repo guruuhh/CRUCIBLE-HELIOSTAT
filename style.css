@@ -1729,7 +1729,7 @@ h3 {
 }
 
 .collector-readout[data-selected="true"] {
-  outline: 1px solid rgba(222, 165, 90, 0.6);
+  outline: 2px solid rgba(222, 165, 90, 0.72);
   outline-offset: 1px;
 }
 
