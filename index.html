@@ -186,7 +186,7 @@
                   <article class="instruction-card"><span>02 <i> / ALIGN</i></span><h3>Turn the mirrors.</h3><p>Direct reflected sunlight through the array and toward the receiver.</p></article>
                   <article class="instruction-card"><span>03 <i> / STABILIZE</i></span><h3>Hold the beam.</h3><p>Keep the transfer steady as the sun moves across the horizon.</p></article>
                 </div>
-                <div class="manual-note"><span class="manual-note-mark">i</span><span>CONTROL INPUTS WILL BE INTRODUCED WITH THE FIELD SIMULATION.</span></div>
+                <div class="manual-note"><span class="manual-note-mark">i</span><span>SELECT A MIRROR MOUNT, THEN ROTATE IT TO REFLECT SUNLIGHT INTO THE RECEIVER. USE A / D OR THE ARROW KEYS.</span></div>
               </section>
 
               <section class="view foundry-view" id="foundry-view" aria-labelledby="foundry-title" aria-hidden="true" inert>
@@ -212,10 +212,30 @@
                     <div class="foundry-metrics"><span>CORE TEMP <b>1,428°C</b></span><span>SLAG FLOW <b>78%</b></span></div>
                   </div>
 
+                  <section class="mirror-console" aria-label="Heliostat mirror controls">
+                    <div class="mirror-console-heading"><span>MIRROR ARRAY</span><span id="mirror-selected-label">MIRROR 01</span></div>
+                    <div class="mirror-selectors" role="group" aria-label="Select a heliostat mirror">
+                      <button class="mirror-selector is-selected" type="button" data-mirror-select="0" aria-pressed="true">01</button>
+                      <button class="mirror-selector" type="button" data-mirror-select="1" aria-pressed="false">02</button>
+                      <button class="mirror-selector" type="button" data-mirror-select="2" aria-pressed="false">03</button>
+                    </div>
+                    <div class="mirror-turn-row" role="group" aria-label="Rotate selected mirror">
+                      <button class="mirror-turn-button" type="button" data-mirror-rotate="-1" aria-label="Rotate selected mirror counterclockwise">−5°</button>
+                      <div class="mirror-orientation"><strong id="mirror-angle">000°</strong><span>ORIENTATION</span></div>
+                      <button class="mirror-turn-button" type="button" data-mirror-rotate="1" aria-label="Rotate selected mirror clockwise">+5°</button>
+                    </div>
+                    <div class="mirror-alignment">
+                      <div><span>RECEIVER ALIGNMENT</span><b id="mirror-alignment">0%</b></div>
+                      <div class="mirror-alignment-track" role="progressbar" aria-label="Selected mirror receiver alignment" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="mirror-alignment-fill"></i></div>
+                    </div>
+                    <button class="mirror-align-button" type="button" data-action="mirror-align">ALIGN TO RECEIVER <span aria-hidden="true">↗</span></button>
+                    <p class="mirror-hint">CLICK A MOUNT <i>·</i> A / D TO ROTATE</p>
+                  </section>
+
                   <div class="foundry-objective">
                     <span class="micro-label">SHIFT OBJECTIVE <b>01</b></span>
                     <strong>RESTORE THE FURNACE.</strong>
-                    <p>Survey the hall. The lower channel is carrying molten slag.</p>
+                    <p>Align a mirror to direct sunlight into the furnace receiver.</p>
                   </div>
 
                   <div class="foundry-bottomline">

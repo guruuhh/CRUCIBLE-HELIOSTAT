@@ -255,6 +255,10 @@
       return id;
     }
 
+    cancel(id) {
+      return this.animations.delete(id);
+    }
+
     update(deltaTime) {
       if (!this.enabled) {
         return;
@@ -284,6 +288,175 @@
     }
   }
 
+  class HeliostatSystem {
+    constructor(animationSystem) {
+      this.animationSystem = animationSystem;
+      this.width = 0;
+      this.height = 0;
+      this.selectedIndex = 0;
+      this.animationIds = new Map();
+      this.mirrors = [
+        { id: "01", x: 0.12, y: 0.61, angle: -0.3 },
+        { id: "02", x: 0.45, y: 0.61, angle: 0.12 },
+        { id: "03", x: 0.88, y: 0.61, angle: 0.52 },
+      ];
+    }
+
+    resize(width, height) {
+      this.width = width;
+      this.height = height;
+    }
+
+    getMirrors() {
+      return this.mirrors;
+    }
+
+    getSelectedMirror() {
+      return this.mirrors[this.selectedIndex];
+    }
+
+    getSun() {
+      return { x: this.width * 0.12, y: this.height * 0.13 };
+    }
+
+    getReceiver() {
+      return {
+        x: this.width * 0.69,
+        y: this.height * 0.527,
+        radius: Math.max(12, Math.min(this.width, this.height) * 0.026),
+      };
+    }
+
+    getLayout(mirror) {
+      const pivotX = this.width * mirror.x;
+      const pivotY = this.height * mirror.y;
+      const panelWidth = Math.max(40, Math.min(76, this.width * 0.075));
+      const panelHeight = panelWidth * 0.44;
+      return {
+        pivotX,
+        pivotY,
+        panelX: pivotX,
+        panelY: pivotY - panelHeight * 0.6,
+        panelWidth,
+        panelHeight,
+        baseY: this.height * 0.69,
+      };
+    }
+
+    select(index) {
+      if (!Number.isInteger(index) || index < 0 || index >= this.mirrors.length) {
+        return null;
+      }
+
+      this.selectedIndex = index;
+      return this.getSelectedMirror();
+    }
+
+    selectAt(x, y) {
+      let nearest = null;
+      let nearestDistance = Infinity;
+
+      this.mirrors.forEach((mirror, index) => {
+        const layout = this.getLayout(mirror);
+        const dx = x - layout.panelX;
+        const dy = y - layout.panelY;
+        const localX = dx * Math.cos(mirror.angle) + dy * Math.sin(mirror.angle);
+        const localY = -dx * Math.sin(mirror.angle) + dy * Math.cos(mirror.angle);
+        const withinPanel = Math.abs(localX) <= layout.panelWidth * 0.6
+          && Math.abs(localY) <= layout.panelHeight * 0.9;
+        const distance = Math.hypot(x - layout.pivotX, y - layout.pivotY);
+        const withinMount = distance <= 24;
+        if ((withinPanel || withinMount) && distance < nearestDistance) {
+          nearest = index;
+          nearestDistance = distance;
+        }
+      });
+
+      return nearest === null ? null : this.select(nearest);
+    }
+
+    rotateSelected(direction) {
+      return this.rotateBy(this.selectedIndex, direction * (Math.PI / 36), true, 0.24);
+    }
+
+    rotateBy(index, delta, animate, duration = 0.24) {
+      const mirror = this.mirrors[index];
+      if (!mirror || !Number.isFinite(delta)) {
+        return false;
+      }
+
+      const activeAnimation = this.animationIds.get(mirror.id);
+      if (activeAnimation !== undefined) {
+        this.animationSystem.cancel(activeAnimation);
+        this.animationIds.delete(mirror.id);
+      }
+
+      if (animate && this.animationSystem.enabled) {
+        const animationId = this.animationSystem.add({
+          target: mirror,
+          property: "angle",
+          from: mirror.angle,
+          to: mirror.angle + delta,
+          duration,
+          loop: false,
+        });
+        this.animationIds.set(mirror.id, animationId);
+      } else {
+        mirror.angle += delta;
+      }
+      return true;
+    }
+
+    alignSelected() {
+      const mirror = this.getSelectedMirror();
+      const layout = this.getLayout(mirror);
+      const sun = this.getSun();
+      const receiver = this.getReceiver();
+      const incidentAngle = Math.atan2(layout.panelY - sun.y, layout.panelX - sun.x);
+      const targetAngle = Math.atan2(receiver.y - layout.panelY, receiver.x - layout.panelX);
+      let surfaceAngle = (incidentAngle + targetAngle) * 0.5;
+      surfaceAngle += Math.round((mirror.angle - surfaceAngle) / Math.PI) * Math.PI;
+      return this.rotateBy(
+        this.selectedIndex,
+        surfaceAngle - mirror.angle,
+        true,
+        0.62,
+      );
+    }
+
+    getBeamState(mirror) {
+      const layout = this.getLayout(mirror);
+      const sun = this.getSun();
+      const receiver = this.getReceiver();
+      const incomingX = layout.panelX - sun.x;
+      const incomingY = layout.panelY - sun.y;
+      const incomingLength = Math.hypot(incomingX, incomingY) || 1;
+      const incidentX = incomingX / incomingLength;
+      const incidentY = incomingY / incomingLength;
+      const normalX = -Math.sin(mirror.angle);
+      const normalY = Math.cos(mirror.angle);
+      const incidence = incidentX * normalX + incidentY * normalY;
+      const reflectedX = incidentX - 2 * incidence * normalX;
+      const reflectedY = incidentY - 2 * incidence * normalY;
+      const targetX = receiver.x - layout.panelX;
+      const targetY = receiver.y - layout.panelY;
+      const targetLength = Math.hypot(targetX, targetY) || 1;
+      const alignment = Math.max(
+        0,
+        Math.min(1, reflectedX * (targetX / targetLength) + reflectedY * (targetY / targetLength)),
+      );
+
+      return { reflectedX, reflectedY, alignment };
+    }
+
+    static shortestAngleDifference(angle, previousAngle) {
+      return Math.atan2(
+        Math.sin(angle - previousAngle),
+        Math.cos(angle - previousAngle),
+      );
+    }
+  }
+
   class Game {
     constructor(canvas, config, shell) {
       this.canvas = canvas;
@@ -310,7 +483,10 @@
       this.randomState = 1717;
       this.entityManager = new EntityManager();
       this.animationSystem = new AnimationSystem();
+      this.heliostat = new HeliostatSystem(this.animationSystem);
       this.collisionSystem = new CollisionSystem(config.collisionCellSize);
+      this.pointerDrag = null;
+      this.onMirrorChange = () => {};
       this.sceneEffects = {
         furnaceGlow: 0.3,
         gearRotation: 0,
@@ -329,6 +505,10 @@
           this.frameId = requestAnimationFrame((time) => this.render(time));
         }
       };
+      this.canvas.addEventListener("pointerdown", (event) => this.handleMirrorPointerDown(event));
+      this.canvas.addEventListener("pointermove", (event) => this.handleMirrorPointerMove(event));
+      this.canvas.addEventListener("pointerup", (event) => this.handleMirrorPointerEnd(event));
+      this.canvas.addEventListener("pointercancel", (event) => this.handleMirrorPointerEnd(event));
     }
 
     start() {
@@ -349,6 +529,81 @@
       this.scene = scene;
       if (scene === "foundry") {
         this.fillAmbientParticles();
+      }
+    }
+
+    setMirrorChangeHandler(handler) {
+      this.onMirrorChange = handler;
+    }
+
+    notifyMirrorChange() {
+      this.onMirrorChange();
+    }
+
+    getCanvasPoint(event) {
+      const bounds = this.canvas.getBoundingClientRect();
+      if (bounds.width === 0 || bounds.height === 0) {
+        return null;
+      }
+
+      return {
+        x: ((event.clientX - bounds.left) / bounds.width) * this.width,
+        y: ((event.clientY - bounds.top) / bounds.height) * this.height,
+      };
+    }
+
+    handleMirrorPointerDown(event) {
+      if (this.scene !== "foundry" || !event.isPrimary) {
+        return;
+      }
+
+      const point = this.getCanvasPoint(event);
+      const mirror = point && this.heliostat.selectAt(point.x, point.y);
+      if (!mirror) {
+        return;
+      }
+
+      const layout = this.heliostat.getLayout(mirror);
+      this.pointerDrag = {
+        pointerId: event.pointerId,
+        mirrorId: mirror.id,
+        lastAngle: Math.atan2(point.y - layout.pivotY, point.x - layout.pivotX),
+      };
+      this.canvas.setPointerCapture(event.pointerId);
+      this.notifyMirrorChange();
+      event.preventDefault();
+    }
+
+    handleMirrorPointerMove(event) {
+      if (!this.pointerDrag || this.pointerDrag.pointerId !== event.pointerId) {
+        return;
+      }
+
+      const point = this.getCanvasPoint(event);
+      const mirror = this.heliostat.getMirrors().find((item) => item.id === this.pointerDrag.mirrorId);
+      if (!point || !mirror) {
+        return;
+      }
+
+      const layout = this.heliostat.getLayout(mirror);
+      const angle = Math.atan2(point.y - layout.pivotY, point.x - layout.pivotX);
+      const delta = HeliostatSystem.shortestAngleDifference(angle, this.pointerDrag.lastAngle);
+      this.pointerDrag.lastAngle = angle;
+      if (Math.abs(delta) > 0.002) {
+        this.heliostat.rotateBy(this.heliostat.getMirrors().indexOf(mirror), delta, false);
+        this.notifyMirrorChange();
+        event.preventDefault();
+      }
+    }
+
+    handleMirrorPointerEnd(event) {
+      if (!this.pointerDrag || this.pointerDrag.pointerId !== event.pointerId) {
+        return;
+      }
+
+      this.pointerDrag = null;
+      if (this.canvas.hasPointerCapture(event.pointerId)) {
+        this.canvas.releasePointerCapture(event.pointerId);
       }
     }
 
@@ -388,6 +643,7 @@
       }
       this.backgroundContext.setTransform(this.pixelRatio, 0, 0, this.pixelRatio, 0, 0);
       this.backgroundCacheDirty = true;
+      this.heliostat.resize(this.width, this.height);
       this.syncEnvironmentColliders();
     }
 
@@ -441,6 +697,7 @@
       }
 
       this.animationSystem.update(deltaTime);
+      this.notifyMirrorChange();
       this.entityManager.update(deltaTime);
       this.collisionSystem.detect(this.entityManager.getAll());
       this.entityManager.removeInactive();
@@ -599,7 +856,168 @@
         this.sceneEffects.secondaryGearRotation,
       );
       this.drawSlagChannel(this.sceneEffects.slagPhase);
+      this.drawHeliostatMirrors();
       this.drawFoundrySparks(this.interpolationAlpha);
+    }
+
+    drawHeliostatMirrors() {
+      const { context, width, height } = this;
+      const sun = this.heliostat.getSun();
+      const receiver = this.heliostat.getReceiver();
+      const selectedMirror = this.heliostat.getSelectedMirror();
+      const selectedBeam = this.heliostat.getBeamState(selectedMirror);
+      const pulse = this.motionEnabled ? (Math.sin(this.simulationTime * 2.2) + 1) * 0.5 : 0.5;
+
+      context.save();
+      context.setLineDash([4, 8]);
+      context.lineDashOffset = this.motionEnabled ? -this.simulationTime * 18 : 0;
+      for (const mirror of this.heliostat.getMirrors()) {
+        const layout = this.heliostat.getLayout(mirror);
+        const beam = this.heliostat.getBeamState(mirror);
+        const isSelected = mirror === selectedMirror;
+        const beamAlpha = isSelected ? 0.37 + beam.alignment * 0.28 : 0.12 + beam.alignment * 0.09;
+
+        context.beginPath();
+        context.moveTo(sun.x, sun.y);
+        context.lineTo(layout.panelX, layout.panelY);
+        context.strokeStyle = `rgba(242, 192, 111, ${isSelected ? 0.32 : 0.15})`;
+        context.lineWidth = isSelected ? 1.5 : 1;
+        context.stroke();
+
+        const beamLength = Math.max(width, height) * 1.2;
+        let endpointX = layout.panelX + beam.reflectedX * beamLength;
+        let endpointY = layout.panelY + beam.reflectedY * beamLength;
+        if (isSelected && beam.alignment > 0.985) {
+          endpointX = receiver.x;
+          endpointY = receiver.y;
+        }
+        context.beginPath();
+        context.moveTo(layout.panelX, layout.panelY);
+        context.lineTo(endpointX, endpointY);
+        context.strokeStyle = `rgba(255, 190, 99, ${beamAlpha})`;
+        context.lineWidth = isSelected ? 2 : 1;
+        context.stroke();
+      }
+      context.restore();
+
+      const sourceGlow = context.createRadialGradient(sun.x, sun.y, 1, sun.x, sun.y, 24);
+      sourceGlow.addColorStop(0, "rgba(255, 227, 168, 0.9)");
+      sourceGlow.addColorStop(0.18, "rgba(244, 179, 91, 0.42)");
+      sourceGlow.addColorStop(1, "rgba(244, 179, 91, 0)");
+      context.fillStyle = sourceGlow;
+      context.beginPath();
+      context.arc(sun.x, sun.y, 24, 0, Math.PI * 2);
+      context.fill();
+      context.strokeStyle = "rgba(255, 218, 155, 0.8)";
+      context.lineWidth = 1;
+      context.beginPath();
+      context.arc(sun.x, sun.y, 4, 0, Math.PI * 2);
+      context.stroke();
+
+      const receiverGlow = context.createRadialGradient(
+        receiver.x,
+        receiver.y,
+        1,
+        receiver.x,
+        receiver.y,
+        receiver.radius * 2.8,
+      );
+      receiverGlow.addColorStop(0, `rgba(255, 177, 80, ${0.14 + selectedBeam.alignment * 0.22})`);
+      receiverGlow.addColorStop(1, "rgba(255, 145, 55, 0)");
+      context.fillStyle = receiverGlow;
+      context.beginPath();
+      context.arc(receiver.x, receiver.y, receiver.radius * 2.8, 0, Math.PI * 2);
+      context.fill();
+      context.strokeStyle = selectedBeam.alignment > 0.985
+        ? `rgba(255, 211, 135, ${0.7 + pulse * 0.25})`
+        : "rgba(222, 165, 90, 0.55)";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.arc(receiver.x, receiver.y, receiver.radius, 0, Math.PI * 2);
+      context.stroke();
+      context.beginPath();
+      context.moveTo(receiver.x - receiver.radius * 1.45, receiver.y);
+      context.lineTo(receiver.x + receiver.radius * 1.45, receiver.y);
+      context.moveTo(receiver.x, receiver.y - receiver.radius * 1.45);
+      context.lineTo(receiver.x, receiver.y + receiver.radius * 1.45);
+      context.stroke();
+
+      for (const mirror of this.heliostat.getMirrors()) {
+        this.drawMirrorMount(mirror, mirror === selectedMirror);
+      }
+    }
+
+    drawMirrorMount(mirror, isSelected) {
+      const { context } = this;
+      const layout = this.heliostat.getLayout(mirror);
+      const halfWidth = layout.panelWidth * 0.5;
+      const halfHeight = layout.panelHeight * 0.5;
+      const baseWidth = Math.max(26, layout.panelWidth * 0.58);
+
+      context.save();
+      context.lineCap = "round";
+      context.strokeStyle = "rgba(5, 8, 8, 0.95)";
+      context.lineWidth = 8;
+      context.beginPath();
+      context.moveTo(layout.pivotX, layout.pivotY + 2);
+      context.lineTo(layout.pivotX, layout.baseY);
+      context.stroke();
+      context.strokeStyle = "#69716a";
+      context.lineWidth = 3;
+      context.beginPath();
+      context.moveTo(layout.pivotX, layout.pivotY + 2);
+      context.lineTo(layout.pivotX, layout.baseY);
+      context.stroke();
+
+      context.fillStyle = "#131a18";
+      context.fillRect(layout.pivotX - baseWidth * 0.5, layout.baseY - 4, baseWidth, 8);
+      context.fillStyle = "rgba(190, 195, 176, 0.48)";
+      context.fillRect(layout.pivotX - baseWidth * 0.5, layout.baseY - 4, baseWidth, 1);
+      context.fillStyle = "#ddaa5e";
+      context.beginPath();
+      context.arc(layout.pivotX - baseWidth * 0.32, layout.baseY, 1.5, 0, Math.PI * 2);
+      context.arc(layout.pivotX + baseWidth * 0.32, layout.baseY, 1.5, 0, Math.PI * 2);
+      context.fill();
+
+      context.translate(layout.panelX, layout.panelY);
+      context.rotate(mirror.angle);
+      const panel = context.createLinearGradient(0, -halfHeight, 0, halfHeight);
+      panel.addColorStop(0, isSelected ? "#e4c487" : "#89918a");
+      panel.addColorStop(0.24, isSelected ? "#788078" : "#4d5852");
+      panel.addColorStop(0.58, "#27322f");
+      panel.addColorStop(1, "#111817");
+      context.fillStyle = panel;
+      context.fillRect(-halfWidth, -halfHeight, layout.panelWidth, layout.panelHeight);
+      context.strokeStyle = isSelected ? "rgba(255, 209, 137, 0.95)" : "rgba(188, 198, 180, 0.52)";
+      context.lineWidth = isSelected ? 1.5 : 1;
+      context.strokeRect(-halfWidth, -halfHeight, layout.panelWidth, layout.panelHeight);
+      context.strokeStyle = "rgba(222, 226, 205, 0.32)";
+      context.lineWidth = 0.7;
+      for (let index = 1; index < 4; index += 1) {
+        const x = -halfWidth + layout.panelWidth * (index / 4);
+        context.beginPath();
+        context.moveTo(x, -halfHeight + 2);
+        context.lineTo(x, halfHeight - 2);
+        context.stroke();
+      }
+      context.strokeStyle = "rgba(241, 216, 167, 0.38)";
+      context.beginPath();
+      context.moveTo(-halfWidth * 0.72, -halfHeight * 0.18);
+      context.lineTo(halfWidth * 0.72, -halfHeight * 0.18);
+      context.stroke();
+      context.restore();
+
+      context.fillStyle = isSelected ? "#f2c37c" : "#a8aea0";
+      context.beginPath();
+      context.arc(layout.pivotX, layout.pivotY, isSelected ? 4 : 3, 0, Math.PI * 2);
+      context.fill();
+      context.strokeStyle = "rgba(8, 11, 11, 0.85)";
+      context.lineWidth = 1;
+      context.stroke();
+      context.fillStyle = isSelected ? "#e5bd79" : "rgba(190, 193, 176, 0.65)";
+      context.font = "7px sans-serif";
+      context.textAlign = "center";
+      context.fillText(`M ${mirror.id}`, layout.pivotX, layout.baseY + 13);
     }
 
     prepareFoundryCache() {
@@ -1287,10 +1705,41 @@
     const foundryCoordinateSector = document.querySelector("#foundry-coordinate-sector");
     const foundryZoneCode = document.querySelector("#foundry-zone-code");
     const localTime = document.querySelector("#local-time");
+    const mirrorSelectedLabel = document.querySelector("#mirror-selected-label");
+    const mirrorAngle = document.querySelector("#mirror-angle");
+    const mirrorAlignment = document.querySelector("#mirror-alignment");
+    const mirrorAlignmentTrack = document.querySelector(".mirror-alignment-track");
+    const mirrorAlignmentFill = document.querySelector("#mirror-alignment-fill");
     let activeLevelIndex = 0;
     let activeViewName = "play";
+    let mirrorHudState = "";
 
     const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    function updateMirrorHud() {
+      const mirror = game.heliostat.getSelectedMirror();
+      const beam = game.heliostat.getBeamState(mirror);
+      const orientation = ((mirror.angle * 180 / Math.PI) % 180 + 180) % 180;
+      const alignment = Math.round(beam.alignment * 100);
+      const state = `${mirror.id}:${Math.round(orientation)}:${alignment}`;
+      if (state === mirrorHudState) {
+        return;
+      }
+      mirrorHudState = state;
+
+      mirrorSelectedLabel.textContent = `MIRROR ${mirror.id}`;
+      mirrorAngle.textContent = `${String(Math.round(orientation)).padStart(3, "0")}°`;
+      mirrorAlignment.textContent = `${alignment}%`;
+      mirrorAlignmentTrack.setAttribute("aria-valuenow", String(alignment));
+      mirrorAlignmentFill.style.width = `${alignment}%`;
+      document.querySelectorAll("[data-mirror-select]").forEach((button) => {
+        const selected = Number(button.dataset.mirrorSelect) === game.heliostat.selectedIndex;
+        button.classList.toggle("is-selected", selected);
+        button.setAttribute("aria-pressed", String(selected));
+      });
+    }
+
+    game.setMirrorChangeHandler(updateMirrorHud);
 
     function setMotionPreference(enabled) {
       reducedMotion.checked = enabled;
@@ -1329,6 +1778,7 @@
       activeViewName = viewName;
       const isFoundry = viewName === "foundry";
       game.setScene(isFoundry ? "foundry" : "menu");
+      game.notifyMirrorChange();
       shell.classList.toggle("foundry-mode", isFoundry);
       views.forEach((view) => {
         const isActive = view === activeView;
@@ -1375,6 +1825,28 @@
         return;
       }
 
+      const mirrorSelectButton = target.closest("[data-mirror-select]");
+      if (mirrorSelectButton instanceof HTMLButtonElement) {
+        game.heliostat.select(Number(mirrorSelectButton.dataset.mirrorSelect));
+        game.notifyMirrorChange();
+        announcer.textContent = `Mirror ${game.heliostat.getSelectedMirror().id} selected`;
+        return;
+      }
+
+      const mirrorRotateButton = target.closest("[data-mirror-rotate]");
+      if (mirrorRotateButton instanceof HTMLButtonElement) {
+        game.heliostat.rotateSelected(Number(mirrorRotateButton.dataset.mirrorRotate));
+        game.notifyMirrorChange();
+        return;
+      }
+
+      const mirrorAlignButton = target.closest("[data-action='mirror-align']");
+      if (mirrorAlignButton instanceof HTMLButtonElement) {
+        game.heliostat.alignSelected();
+        game.notifyMirrorChange();
+        return;
+      }
+
       const homeButton = target.closest("[data-action='home']");
       if (homeButton) {
         event.preventDefault();
@@ -1414,6 +1886,20 @@
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && activeViewName !== "play") {
         changeView("play", true);
+        return;
+      }
+
+      if (activeViewName === "foundry") {
+        const key = event.key.toLowerCase();
+        if (key === "a" || key === "arrowleft") {
+          game.heliostat.rotateSelected(-1);
+          game.notifyMirrorChange();
+          event.preventDefault();
+        } else if (key === "d" || key === "arrowright") {
+          game.heliostat.rotateSelected(1);
+          game.notifyMirrorChange();
+          event.preventDefault();
+        }
       }
     });
 
@@ -1427,6 +1913,7 @@
 
     updateLevel(activeLevelIndex);
     setMotionPreference(motionPreference.matches);
+    updateMirrorHud();
     updateLocalTime();
     window.setInterval(updateLocalTime, 1000);
   }
