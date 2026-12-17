@@ -290,7 +290,7 @@ input:focus-visible {
   cursor: pointer;
   font-size: 12px;
   text-align: left;
-  transition: color 180ms ease, background 180ms ease, border-color 180ms ease;
+  transition: color 180ms ease, background 180ms ease, border-color 180ms ease, transform 180ms ease;
 }
 
 .nav-button:hover,
@@ -298,6 +298,10 @@ input:focus-visible {
   border-color: rgba(var(--accent-rgb), 0.17);
   background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.11), rgba(var(--accent-rgb), 0.015));
   color: #f0ece1;
+}
+
+.nav-button:hover {
+  transform: translateX(2px);
 }
 
 .nav-button.is-active::before {
@@ -2407,7 +2411,7 @@ p {
   }
 
   .sidebar {
-    order: 2;
+    order: 0;
     flex: 0 0 auto;
     padding: 0 0 13px;
     border: 0;
