@@ -6,6 +6,11 @@
     gridColor: "rgba(181, 167, 127, 0.09)",
     gridSize: 54,
     maxPixelRatio: 2,
+    fixedStep: 1 / 60,
+    maxFrameDelta: 0.1,
+    maxSubSteps: 6,
+    collisionCellSize: 96,
+    ambientEmberCount: 28,
   });
 
   const LEVELS = [
@@ -35,23 +40,291 @@
     foundry: { counter: "ENVIRONMENT // 06", footer: "THE FOUNDRY", announcement: "Foundry environment active" },
   };
 
+  class Entity {
+    constructor({
+      id,
+      x = 0,
+      y = 0,
+      width = 0,
+      height = 0,
+      velocityX = 0,
+      velocityY = 0,
+      lifetime = Infinity,
+      kind = "generic",
+      collidable = false,
+      collisionLayer = 1,
+      collisionMask = 0,
+      data = {},
+      update = null,
+      onCollision = null,
+    }) {
+      if (!id) {
+        throw new Error("Entities require a unique id.");
+      }
+
+      this.id = id;
+      this.x = x;
+      this.y = y;
+      this.previousX = x;
+      this.previousY = y;
+      this.width = width;
+      this.height = height;
+      this.velocityX = velocityX;
+      this.velocityY = velocityY;
+      this.lifetime = lifetime;
+      this.age = 0;
+      this.kind = kind;
+      this.collidable = collidable;
+      this.collisionLayer = collisionLayer;
+      this.collisionMask = collisionMask;
+      this.data = data;
+      this.updateHandler = update;
+      this.onCollision = onCollision;
+      this.active = true;
+    }
+
+    update(deltaTime) {
+      if (!this.active) {
+        return;
+      }
+
+      this.previousX = this.x;
+      this.previousY = this.y;
+      this.age += deltaTime;
+      if (this.age >= this.lifetime) {
+        this.active = false;
+        return;
+      }
+
+      this.x += this.velocityX * deltaTime;
+      this.y += this.velocityY * deltaTime;
+      if (this.updateHandler) {
+        this.updateHandler(deltaTime, this);
+      }
+    }
+  }
+
+  class EntityManager {
+    constructor() {
+      this.entities = new Map();
+    }
+
+    add(entity) {
+      if (!(entity instanceof Entity)) {
+        throw new Error("EntityManager can only manage Entity instances.");
+      }
+      if (this.entities.has(entity.id)) {
+        throw new Error(`Entity id already exists: ${entity.id}`);
+      }
+
+      this.entities.set(entity.id, entity);
+      return entity;
+    }
+
+    get(id) {
+      return this.entities.get(id) || null;
+    }
+
+    getAll() {
+      return Array.from(this.entities.values());
+    }
+
+    countByKind(kind) {
+      let count = 0;
+      for (const entity of this.entities.values()) {
+        if (entity.active && entity.kind === kind) {
+          count += 1;
+        }
+      }
+      return count;
+    }
+
+    update(deltaTime) {
+      for (const entity of this.entities.values()) {
+        entity.update(deltaTime);
+      }
+      this.removeInactive();
+    }
+
+    removeInactive() {
+      for (const [id, entity] of this.entities) {
+        if (!entity.active) {
+          this.entities.delete(id);
+        }
+      }
+    }
+  }
+
+  class CollisionSystem {
+    constructor(cellSize) {
+      this.cellSize = cellSize;
+      this.lastCollisions = [];
+    }
+
+    detect(entities) {
+      const cells = new Map();
+      const pairs = new Set();
+      const collisions = [];
+
+      for (const entity of entities) {
+        if (!entity.active || !entity.collidable || entity.width <= 0 || entity.height <= 0) {
+          continue;
+        }
+
+        const minCellX = Math.floor(entity.x / this.cellSize);
+        const maxCellX = Math.floor((entity.x + entity.width) / this.cellSize);
+        const minCellY = Math.floor(entity.y / this.cellSize);
+        const maxCellY = Math.floor((entity.y + entity.height) / this.cellSize);
+
+        for (let cellY = minCellY; cellY <= maxCellY; cellY += 1) {
+          for (let cellX = minCellX; cellX <= maxCellX; cellX += 1) {
+            const key = `${cellX}:${cellY}`;
+            const bucket = cells.get(key) || [];
+
+            for (const other of bucket) {
+              if (!other.active || !this.canCollide(entity, other)) {
+                continue;
+              }
+
+              const pairKey = entity.id < other.id
+                ? `${entity.id}|${other.id}`
+                : `${other.id}|${entity.id}`;
+              if (pairs.has(pairKey) || !this.overlaps(entity, other)) {
+                continue;
+              }
+
+              pairs.add(pairKey);
+              const collision = { first: entity, second: other };
+              collisions.push(collision);
+              if (entity.onCollision) {
+                entity.onCollision(other, collision);
+              }
+              if (other.active && other.onCollision) {
+                other.onCollision(entity, collision);
+              }
+            }
+
+            bucket.push(entity);
+            cells.set(key, bucket);
+          }
+        }
+      }
+
+      this.lastCollisions = collisions;
+      return collisions;
+    }
+
+    canCollide(first, second) {
+      return (first.collisionMask & second.collisionLayer) !== 0
+        && (second.collisionMask & first.collisionLayer) !== 0;
+    }
+
+    overlaps(first, second) {
+      return first.x < second.x + second.width
+        && first.x + first.width > second.x
+        && first.y < second.y + second.height
+        && first.y + first.height > second.y;
+    }
+  }
+
+  class AnimationSystem {
+    constructor() {
+      this.animations = new Map();
+      this.nextId = 0;
+      this.enabled = true;
+    }
+
+    add({ target, property, from, to, duration, loop = true, yoyo = false }) {
+      if (!target || !property || duration <= 0) {
+        throw new Error("Animations require a target, property, and positive duration.");
+      }
+
+      const id = this.nextId;
+      this.nextId += 1;
+      this.animations.set(id, {
+        target,
+        property,
+        from,
+        to,
+        duration,
+        elapsed: 0,
+        loop,
+        yoyo,
+      });
+      target[property] = from;
+      return id;
+    }
+
+    update(deltaTime) {
+      if (!this.enabled) {
+        return;
+      }
+
+      for (const [id, animation] of this.animations) {
+        animation.elapsed += deltaTime;
+        while (animation.elapsed >= animation.duration) {
+          animation.elapsed -= animation.duration;
+          if (animation.yoyo) {
+            [animation.from, animation.to] = [animation.to, animation.from];
+          } else if (!animation.loop) {
+            animation.target[animation.property] = animation.to;
+            this.animations.delete(id);
+            break;
+          }
+        }
+
+        if (!this.animations.has(id)) {
+          continue;
+        }
+
+        const progress = animation.elapsed / animation.duration;
+        const easedProgress = progress * progress * (3 - 2 * progress);
+        animation.target[animation.property] = animation.from + (animation.to - animation.from) * easedProgress;
+      }
+    }
+  }
+
   class Game {
     constructor(canvas, config, shell) {
       this.canvas = canvas;
       this.context = canvas.getContext("2d");
+      this.backgroundCanvas = document.createElement("canvas");
+      this.backgroundContext = this.backgroundCanvas.getContext("2d");
+      if (!this.backgroundContext) {
+        throw new Error("Could not initialize the cached canvas layer.");
+      }
       this.config = config;
       this.shell = shell;
       this.width = 0;
       this.height = 0;
       this.pixelRatio = 1;
       this.frameId = null;
+      this.lastFrameTimestamp = null;
+      this.accumulator = 0;
+      this.simulationTime = 0;
+      this.interpolationAlpha = 0;
       this.motionEnabled = true;
       this.scene = "menu";
+      this.backgroundCacheDirty = true;
+      this.entitySequence = 0;
+      this.randomState = 1717;
+      this.entityManager = new EntityManager();
+      this.animationSystem = new AnimationSystem();
+      this.collisionSystem = new CollisionSystem(config.collisionCellSize);
+      this.sceneEffects = {
+        furnaceGlow: 0.3,
+        gearRotation: 0,
+        secondaryGearRotation: 0,
+        slagPhase: 0,
+      };
+      this.installSceneAnimations();
       this.resizeObserver = new ResizeObserver(() => this.resize());
       this.onVisibilityChange = () => {
         if (document.hidden) {
           cancelAnimationFrame(this.frameId);
           this.frameId = null;
+          this.lastFrameTimestamp = null;
+          this.accumulator = 0;
         } else if (this.frameId === null) {
           this.frameId = requestAnimationFrame((time) => this.render(time));
         }
@@ -67,36 +340,227 @@
 
     setMotionEnabled(enabled) {
       this.motionEnabled = enabled;
+      this.animationSystem.enabled = enabled;
+      this.accumulator = 0;
+      this.lastFrameTimestamp = null;
     }
 
     setScene(scene) {
       this.scene = scene;
+      if (scene === "foundry") {
+        this.fillAmbientParticles();
+      }
     }
 
     resize() {
       const bounds = this.shell.getBoundingClientRect();
       this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.config.maxPixelRatio);
 
+      const previousWidth = this.width;
+      const previousHeight = this.height;
       this.width = bounds.width;
       this.height = bounds.height;
+      if (previousWidth > 0 && previousHeight > 0) {
+        const scaleX = this.width / previousWidth;
+        const scaleY = this.height / previousHeight;
+        for (const entity of this.entityManager.getAll()) {
+          if (entity.kind !== "ember") {
+            continue;
+          }
+
+          entity.x *= scaleX;
+          entity.previousX *= scaleX;
+          entity.y *= scaleY;
+          entity.previousY *= scaleY;
+          entity.velocityX *= scaleX;
+          entity.velocityY *= scaleY;
+          entity.data.baseVelocityX *= scaleX;
+        }
+      }
       this.canvas.width = Math.round(this.width * this.pixelRatio);
       this.canvas.height = Math.round(this.height * this.pixelRatio);
       this.context.setTransform(this.pixelRatio, 0, 0, this.pixelRatio, 0, 0);
+      this.backgroundCanvas.width = this.canvas.width;
+      this.backgroundCanvas.height = this.canvas.height;
+      this.backgroundContext = this.backgroundCanvas.getContext("2d");
+      if (!this.backgroundContext) {
+        throw new Error("Could not resize the cached canvas layer.");
+      }
+      this.backgroundContext.setTransform(this.pixelRatio, 0, 0, this.pixelRatio, 0, 0);
+      this.backgroundCacheDirty = true;
+      this.syncEnvironmentColliders();
     }
 
     render(timestamp = 0) {
       const { context, width, height, config } = this;
-      const time = this.motionEnabled ? timestamp / 1000 : 0;
+      if (document.hidden) {
+        this.frameId = null;
+        return;
+      }
+
+      if (this.lastFrameTimestamp === null) {
+        this.lastFrameTimestamp = timestamp;
+      }
+      const elapsed = Math.max(0, (timestamp - this.lastFrameTimestamp) / 1000);
+      const frameDelta = Math.min(elapsed, config.maxFrameDelta);
+      this.lastFrameTimestamp = timestamp;
+
+      if (this.motionEnabled) {
+        this.accumulator += frameDelta;
+        let steps = 0;
+        while (this.accumulator >= config.fixedStep && steps < config.maxSubSteps) {
+          this.update(config.fixedStep);
+          this.accumulator -= config.fixedStep;
+          steps += 1;
+        }
+        if (steps === config.maxSubSteps && this.accumulator >= config.fixedStep) {
+          this.accumulator = 0;
+        }
+        this.interpolationAlpha = this.accumulator / config.fixedStep;
+      } else {
+        this.accumulator = 0;
+        this.interpolationAlpha = 0;
+      }
+
       context.fillStyle = config.backgroundColor;
       context.fillRect(0, 0, width, height);
 
       if (this.scene === "foundry") {
-        this.drawFoundry(time);
+        this.drawFoundry();
       } else {
-        this.drawHeliostatScene(width, height, time);
+        this.drawHeliostatScene(width, height, this.simulationTime);
       }
 
       this.frameId = requestAnimationFrame((nextTime) => this.render(nextTime));
+    }
+
+    update(deltaTime) {
+      this.simulationTime += deltaTime;
+      if (this.scene !== "foundry") {
+        return;
+      }
+
+      this.animationSystem.update(deltaTime);
+      this.entityManager.update(deltaTime);
+      this.collisionSystem.detect(this.entityManager.getAll());
+      this.entityManager.removeInactive();
+      this.fillAmbientParticles();
+    }
+
+    installSceneAnimations() {
+      this.animationSystem.add({
+        target: this.sceneEffects,
+        property: "furnaceGlow",
+        from: 0.3,
+        to: 1,
+        duration: 1.4,
+        yoyo: true,
+      });
+      this.animationSystem.add({
+        target: this.sceneEffects,
+        property: "gearRotation",
+        from: 0,
+        to: Math.PI * 2,
+        duration: 9,
+      });
+      this.animationSystem.add({
+        target: this.sceneEffects,
+        property: "secondaryGearRotation",
+        from: 0,
+        to: -Math.PI * 2,
+        duration: 5.5,
+      });
+      this.animationSystem.add({
+        target: this.sceneEffects,
+        property: "slagPhase",
+        from: 0,
+        to: 1,
+        duration: 4.5,
+      });
+    }
+
+    syncEnvironmentColliders() {
+      if (this.width <= 0 || this.height <= 0) {
+        return;
+      }
+
+      const machineWidth = Math.min(Math.max(this.width * 0.2, 105), 225);
+      const machineX = this.width * 0.59;
+      const machineY = this.height * 0.22;
+      const machineHeight = this.height * 0.48;
+      const sideWidth = Math.max(5, machineWidth * 0.16);
+      const colliders = [
+        { id: "catwalk-left", x: 0, y: this.height * 0.68, width: this.width * 0.22, height: this.height * 0.025 },
+        { id: "catwalk-right", x: this.width * 0.82, y: this.height * 0.68, width: this.width * 0.18, height: this.height * 0.025 },
+        { id: "furnace-left", x: machineX, y: machineY, width: sideWidth, height: machineHeight },
+        { id: "furnace-right", x: machineX + machineWidth - sideWidth, y: machineY, width: sideWidth, height: machineHeight },
+        { id: "furnace-roof", x: machineX + sideWidth, y: machineY, width: machineWidth - sideWidth * 2, height: machineHeight * 0.43 },
+        { id: "furnace-base", x: machineX + sideWidth, y: machineY + machineHeight * 0.85, width: machineWidth - sideWidth * 2, height: machineHeight * 0.15 },
+        { id: "slag-floor", x: 0, y: this.height * 0.96, width: this.width, height: this.height * 0.04 },
+      ];
+
+      for (const bounds of colliders) {
+        const existing = this.entityManager.get(bounds.id);
+        if (existing) {
+          Object.assign(existing, bounds);
+        } else {
+          this.entityManager.add(new Entity({
+            ...bounds,
+            kind: "world-collider",
+            collidable: true,
+            collisionLayer: 2,
+            collisionMask: 1,
+          }));
+        }
+      }
+    }
+
+    fillAmbientParticles() {
+      if (this.width <= 0 || this.height <= 0) {
+        return;
+      }
+
+      while (this.entityManager.countByKind("ember") < this.config.ambientEmberCount) {
+        this.spawnEmber();
+      }
+    }
+
+    spawnEmber() {
+      const size = 1.5 + this.random() * 2;
+      const lifetime = 0.8 + this.random() * 1.8;
+      const ember = new Entity({
+        id: `ember-${this.entitySequence}`,
+        kind: "ember",
+        x: this.width * (0.25 + this.random() * 0.58),
+        y: this.height * (0.76 + this.random() * 0.04),
+        width: size,
+        height: size,
+        velocityX: (this.random() - 0.5) * 13,
+        velocityY: -this.height * (0.17 + this.random() * 0.18),
+        lifetime,
+        collidable: true,
+        collisionLayer: 1,
+        collisionMask: 2,
+        data: {
+          size,
+          phase: this.random() * Math.PI * 2,
+          baseVelocityX: (this.random() - 0.5) * 13,
+        },
+        update: (unusedDeltaTime, particle) => {
+          particle.velocityX = particle.data.baseVelocityX + Math.sin(particle.age * 6 + particle.data.phase) * 7;
+          particle.data.opacity = Math.min(1, particle.age * 3, (particle.lifetime - particle.age) * 2);
+        },
+      });
+      this.entitySequence += 1;
+      ember.onCollision = () => {
+        ember.active = false;
+      };
+      this.entityManager.add(ember);
+    }
+
+    random() {
+      this.randomState = (this.randomState * 1664525 + 1013904223) >>> 0;
+      return this.randomState / 4294967296;
     }
 
     drawHeliostatScene(width, height, time) {
@@ -117,7 +581,49 @@
       this.drawIndustrialHorizon(time);
     }
 
-    drawFoundry(time) {
+    drawFoundry() {
+      const { context, width, height } = this;
+      this.prepareFoundryCache();
+      context.drawImage(this.backgroundCanvas, 0, 0, width, height);
+      this.drawFurnaceFlicker(this.sceneEffects.furnaceGlow);
+      this.drawFoundryGear(
+        width * 0.34,
+        height * 0.56,
+        Math.min(width, height) * 0.13,
+        this.sceneEffects.gearRotation,
+      );
+      this.drawFoundryGear(
+        width * 0.43,
+        height * 0.62,
+        Math.min(width, height) * 0.075,
+        this.sceneEffects.secondaryGearRotation,
+      );
+      this.drawSlagChannel(this.sceneEffects.slagPhase);
+      this.drawFoundrySparks(this.interpolationAlpha);
+    }
+
+    prepareFoundryCache() {
+      if (!this.backgroundCacheDirty) {
+        return;
+      }
+
+      const foregroundContext = this.context;
+      this.context = this.backgroundContext;
+      try {
+        this.context.setTransform(this.pixelRatio, 0, 0, this.pixelRatio, 0, 0);
+        this.context.clearRect(0, 0, this.width, this.height);
+        this.drawFoundryBackdrop();
+        this.drawFoundryLightShafts(0);
+        this.drawFoundryFramework();
+        this.drawFoundryPipes();
+        this.drawFoundryMachinery(0);
+      } finally {
+        this.context = foregroundContext;
+      }
+      this.backgroundCacheDirty = false;
+    }
+
+    drawFoundryBackdrop() {
       const { context, width, height } = this;
       const wall = context.createLinearGradient(0, 0, 0, height);
       wall.addColorStop(0, "#0b1011");
@@ -136,15 +642,29 @@
       heat.addColorStop(1, "rgba(12, 16, 16, 0)");
       context.fillStyle = heat;
       context.fillRect(0, 0, width, height);
+    }
 
-      this.drawFoundryLightShafts(time);
-      this.drawFoundryFramework();
-      this.drawFoundryPipes();
-      this.drawFoundryMachinery(time);
-      this.drawFoundryGear(width * 0.34, height * 0.56, Math.min(width, height) * 0.13, time * 0.16);
-      this.drawFoundryGear(width * 0.43, height * 0.62, Math.min(width, height) * 0.075, -time * 0.22);
-      this.drawSlagChannel(time);
-      this.drawFoundrySparks(time);
+    drawFurnaceFlicker(intensity) {
+      const { context, width, height } = this;
+      const machineWidth = Math.min(Math.max(width * 0.2, 105), 225);
+      const machineX = width * 0.59;
+      const machineY = height * 0.22;
+      const machineHeight = height * 0.48;
+      const openingX = machineX + machineWidth * 0.16;
+      const openingY = machineY + machineHeight * 0.43;
+      const openingWidth = machineWidth * 0.68;
+      const openingHeight = machineHeight * 0.42;
+      const centerX = openingX + openingWidth * 0.5;
+      const centerY = openingY + openingHeight * 0.58;
+      const glow = context.createRadialGradient(centerX, centerY, 1, centerX, centerY, openingWidth * 0.95);
+      glow.addColorStop(0, `rgba(255, 207, 99, ${0.1 + intensity * 0.12})`);
+      glow.addColorStop(0.42, `rgba(239, 96, 27, ${0.08 + intensity * 0.08})`);
+      glow.addColorStop(1, "rgba(239, 96, 27, 0)");
+      context.save();
+      context.globalCompositeOperation = "screen";
+      context.fillStyle = glow;
+      context.fillRect(centerX - openingWidth, centerY - openingHeight, openingWidth * 2, openingHeight * 2);
+      context.restore();
     }
 
     drawFoundryLightShafts(time) {
@@ -444,7 +964,7 @@
       context.restore();
     }
 
-    drawSlagChannel(time) {
+    drawSlagChannel(phase) {
       const { context, width, height } = this;
       const left = width * 0.2;
       const right = width * 0.86;
@@ -470,7 +990,7 @@
       const liquidRight = right - width * 0.02;
       const liquidTop = top + height * 0.005;
       const waveAmplitude = height * 0.009;
-      const waveOffset = this.motionEnabled ? time : 0;
+      const waveOffset = this.motionEnabled ? phase * Math.PI * 2 : 0;
       const pool = context.createLinearGradient(0, liquidTop, 0, height);
       pool.addColorStop(0, "#f09432");
       pool.addColorStop(0.2, "#c94a19");
@@ -517,7 +1037,7 @@
       context.stroke();
 
       for (let index = 0; index < 5; index += 1) {
-        const flow = (waveOffset * 0.11 + index * 0.21) % 1;
+        const flow = (phase + index * 0.21) % 1;
         const streakX = liquidLeft + (liquidRight - liquidLeft) * flow;
         const streakY = liquidTop + height * (0.1 + (index % 3) * 0.1);
         context.strokeStyle = `rgba(255, 195, 87, ${0.12 + (index % 2) * 0.12})`;
@@ -530,18 +1050,27 @@
       context.restore();
     }
 
-    drawFoundrySparks(time) {
-      const { context, width, height } = this;
-      for (let index = 0; index < 26; index += 1) {
-        const seed = index * 0.61803398875;
-        const phase = (time * (0.16 + (index % 4) * 0.035) + seed) % 1;
-        const x = width * (0.24 + (index % 13) * 0.047) + Math.sin(time + index * 2) * width * 0.009;
-        const y = height * (0.78 - phase * 0.62);
-        const alpha = (1 - phase) * (0.3 + (index % 3) * 0.16);
-        const radius = 1 + (index % 3) * 0.45;
-        context.fillStyle = `rgba(255, ${Math.round(150 + (index % 4) * 20)}, 64, ${alpha})`;
+    drawFoundrySparks(interpolationAlpha) {
+      const { context } = this;
+      for (const particle of this.entityManager.getAll()) {
+        if (particle.kind !== "ember" || !particle.active) {
+          continue;
+        }
+
+        const x = particle.previousX + (particle.x - particle.previousX) * interpolationAlpha;
+        const y = particle.previousY + (particle.y - particle.previousY) * interpolationAlpha;
+        const size = particle.data.size;
+        const alpha = particle.data.opacity === undefined ? 0.5 : particle.data.opacity;
+        context.strokeStyle = `rgba(255, 184, 84, ${alpha * 0.6})`;
+        context.lineWidth = Math.max(1, size * 0.55);
         context.beginPath();
-        context.arc(x, y, radius, 0, Math.PI * 2);
+        context.moveTo(x + size * 0.5, y + size * 0.5);
+        context.lineTo(particle.previousX + size * 0.5, particle.previousY + size * 2);
+        context.stroke();
+
+        context.fillStyle = `rgba(255, 150, 64, ${alpha})`;
+        context.beginPath();
+        context.arc(x + size * 0.5, y + size * 0.5, size * 0.5, 0, Math.PI * 2);
         context.fill();
       }
     }
