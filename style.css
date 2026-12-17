@@ -1741,6 +1741,12 @@ h3 {
   outline-offset: 3px;
 }
 
+@media (pointer: coarse) {
+  .collector-readout {
+    min-height: 28px;
+  }
+}
+
 .collector-readout[data-state="disabled"] {
   border-color: rgba(215, 91, 67, 0.55);
   color: #d78a72;
