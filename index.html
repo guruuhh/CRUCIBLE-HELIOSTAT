@@ -184,7 +184,7 @@
                 <div class="instruction-grid">
                   <article class="instruction-card"><span>01 <i> / OBSERVE</i></span><h3>Read the conditions.</h3><p>Check the sun angle and field status before you make an adjustment.</p></article>
                   <article class="instruction-card"><span>02 <i> / ALIGN</i></span><h3>Turn the mirrors.</h3><p>Direct reflected sunlight through the array and toward the receiver.</p></article>
-                  <article class="instruction-card"><span>03 <i> / STABILIZE</i></span><h3>Hold the beam.</h3><p>Keep the transfer steady as the sun moves across the horizon.</p></article>
+                  <article class="instruction-card"><span>03 <i> / STABILIZE</i></span><h3>Clear the path.</h3><p>Avoid pipes and machinery, then hold a steady beam on the receiver.</p></article>
                 </div>
                 <div class="manual-note"><span class="manual-note-mark">i</span><span>SELECT A MIRROR MOUNT, THEN ROTATE IT TO REFLECT SUNLIGHT INTO THE RECEIVER. USE A / D OR THE ARROW KEYS.</span></div>
               </section>
@@ -206,7 +206,7 @@
                   </div>
 
                   <div class="foundry-readout">
-                    <div class="foundry-readout-head"><span>FURNACE ARRAY</span><span class="foundry-readout-status">NOMINAL</span></div>
+                    <div class="foundry-readout-head"><span>FURNACE ARRAY</span><span class="foundry-readout-status" id="foundry-receiver-status">NO BEAM</span></div>
                     <div class="foundry-readout-value"><span id="foundry-sector">01</span> <span>/</span> <b>03</b></div>
                     <div class="foundry-readout-rule"><i></i></div>
                     <div class="foundry-metrics"><span>CORE TEMP <b>1,428°C</b></span><span>SLAG FLOW <b>78%</b></span></div>
@@ -214,6 +214,7 @@
 
                   <section class="mirror-console" aria-label="Heliostat mirror controls">
                     <div class="mirror-console-heading"><span>MIRROR ARRAY</span><span id="mirror-selected-label">MIRROR 01</span></div>
+                    <div class="receiver-target-status" id="receiver-target-status" data-state="unlit" aria-live="polite" aria-atomic="true">TARGET UNLIT · NO BEAM</div>
                     <div class="mirror-selectors" role="group" aria-label="Select a heliostat mirror">
                       <button class="mirror-selector is-selected" type="button" data-mirror-select="0" aria-pressed="true">01</button>
                       <button class="mirror-selector" type="button" data-mirror-select="1" aria-pressed="false">02</button>
@@ -228,14 +229,15 @@
                       <div><span>RECEIVER ALIGNMENT</span><b id="mirror-alignment">0%</b></div>
                       <div class="mirror-alignment-track" role="progressbar" aria-label="Selected mirror receiver alignment" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="mirror-alignment-fill"></i></div>
                     </div>
+                    <div class="beam-status" id="beam-status" data-state="aiming" role="status" aria-live="polite" aria-atomic="true"><i></i><span>BEAM MISALIGNED</span></div>
                     <button class="mirror-align-button" type="button" data-action="mirror-align">ALIGN TO RECEIVER <span aria-hidden="true">↗</span></button>
                     <p class="mirror-hint">CLICK A MOUNT <i>·</i> A / D TO ROTATE</p>
                   </section>
 
                   <div class="foundry-objective">
                     <span class="micro-label">SHIFT OBJECTIVE <b>01</b></span>
-                    <strong>RESTORE THE FURNACE.</strong>
-                    <p>Align a mirror to direct sunlight into the furnace receiver.</p>
+                    <strong id="foundry-objective-heading">ILLUMINATE THE RECEIVER.</strong>
+                    <p id="foundry-objective-copy">Find a clear route around the pipes and machinery.</p>
                   </div>
 
                   <div class="foundry-bottomline">

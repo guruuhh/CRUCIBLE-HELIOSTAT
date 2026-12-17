@@ -295,9 +295,10 @@
       this.height = 0;
       this.selectedIndex = 0;
       this.animationIds = new Map();
+      this.obstacles = [];
       this.mirrors = [
-        { id: "01", x: 0.12, y: 0.61, angle: -0.3 },
-        { id: "02", x: 0.45, y: 0.61, angle: 0.12 },
+        { id: "01", x: 0.21, y: 0.61, angle: -0.3 },
+        { id: "02", x: 0.55, y: 0.61, angle: 0.12 },
         { id: "03", x: 0.88, y: 0.61, angle: 0.52 },
       ];
     }
@@ -305,6 +306,57 @@
     resize(width, height) {
       this.width = width;
       this.height = height;
+      this.obstacles = this.createObstacles();
+    }
+
+    createObstacles() {
+      const feedThickness = Math.max(7, this.width * 0.014) + 8;
+      const dropThickness = Math.max(5, this.width * 0.009) + 8;
+      const transferThickness = Math.max(6, this.width * 0.011) + 8;
+      return [
+        {
+          name: "FEED PIPE",
+          x: this.width * 0.05,
+          y: this.height * 0.55 - feedThickness * 0.5,
+          width: this.width * 0.12,
+          height: feedThickness,
+        },
+        {
+          name: "FEED PIPE",
+          x: this.width * 0.17 - feedThickness * 0.5,
+          y: this.height * 0.44,
+          width: feedThickness,
+          height: this.height * 0.11,
+        },
+        {
+          name: "SUSPENSION PIPE",
+          x: this.width * 0.51 - dropThickness * 0.5,
+          y: this.height * 0.27,
+          width: dropThickness,
+          height: this.height * 0.15,
+        },
+        {
+          name: "GEAR TRAIN",
+          x: this.width * 0.29,
+          y: this.height * 0.45,
+          width: this.width * 0.1,
+          height: this.height * 0.2,
+        },
+        {
+          name: "TRANSFER PIPE",
+          x: this.width * 0.9 - transferThickness * 0.5,
+          y: this.height * 0.47,
+          width: transferThickness,
+          height: this.height * 0.13,
+        },
+        {
+          name: "TRANSFER PIPE",
+          x: this.width * 0.78,
+          y: this.height * 0.6 - transferThickness * 0.5,
+          width: this.width * 0.12 + transferThickness * 0.5,
+          height: transferThickness,
+        },
+      ];
     }
 
     getMirrors() {
@@ -446,7 +498,143 @@
         Math.min(1, reflectedX * (targetX / targetLength) + reflectedY * (targetY / targetLength)),
       );
 
-      return { reflectedX, reflectedY, alignment };
+      const incomingDirection = { x: incidentX, y: incidentY };
+      const incomingObstacle = this.findFirstObstacle(sun, incomingDirection, incomingLength);
+      const incomingBlocked = incomingObstacle !== null
+        && incomingObstacle.distance < incomingLength - 2;
+      const incomingEnd = incomingBlocked
+        ? this.pointAlongRay(sun, incomingDirection, incomingObstacle.distance)
+        : { x: layout.panelX, y: layout.panelY };
+      const reflectedDirection = { x: reflectedX, y: reflectedY };
+      const rayLimit = this.distanceToCanvasEdge(layout.panelX, layout.panelY, reflectedDirection);
+      const reflectedObstacle = incomingBlocked
+        ? null
+        : this.findFirstObstacle(
+          { x: layout.panelX, y: layout.panelY },
+          reflectedDirection,
+          rayLimit,
+        );
+      const targetDistance = incomingBlocked
+        ? null
+        : this.rayCircleDistance(
+          { x: layout.panelX, y: layout.panelY },
+          reflectedDirection,
+          receiver,
+        );
+      const reflectedBlocked = reflectedObstacle !== null
+        && (targetDistance === null || reflectedObstacle.distance < targetDistance - 2);
+      const targetHit = targetDistance !== null && !reflectedBlocked;
+      const reflectedEndDistance = targetHit
+        ? targetDistance
+        : reflectedBlocked
+          ? reflectedObstacle.distance
+          : rayLimit;
+      const reflectedEnd = incomingBlocked
+        ? { x: layout.panelX, y: layout.panelY }
+        : this.pointAlongRay(
+          { x: layout.panelX, y: layout.panelY },
+          reflectedDirection,
+          reflectedEndDistance,
+        );
+      const blockingObstacle = incomingBlocked ? incomingObstacle : reflectedBlocked ? reflectedObstacle : null;
+
+      return {
+        reflectedX,
+        reflectedY,
+        alignment,
+        incomingBlocked,
+        incomingObstacleName: incomingBlocked ? incomingObstacle.obstacle.name : "",
+        incomingEnd,
+        reflectedBlocked,
+        reflectedObstacleName: reflectedBlocked ? reflectedObstacle.obstacle.name : "",
+        reflectedEnd,
+        targetHit,
+        blockPoint: blockingObstacle
+          ? this.pointAlongRay(
+            incomingBlocked ? sun : { x: layout.panelX, y: layout.panelY },
+            incomingBlocked ? incomingDirection : reflectedDirection,
+            blockingObstacle.distance,
+          )
+          : null,
+      };
+    }
+
+    findFirstObstacle(origin, direction, maxDistance) {
+      let nearest = null;
+      for (const obstacle of this.obstacles) {
+        const distance = HeliostatSystem.rayAabbDistance(origin, direction, maxDistance, obstacle);
+        if (distance !== null && (!nearest || distance < nearest.distance)) {
+          nearest = { distance, obstacle };
+        }
+      }
+      return nearest;
+    }
+
+    distanceToCanvasEdge(x, y, direction) {
+      const distances = [];
+      if (direction.x > 0) {
+        distances.push((this.width - x) / direction.x);
+      } else if (direction.x < 0) {
+        distances.push(-x / direction.x);
+      }
+      if (direction.y > 0) {
+        distances.push((this.height - y) / direction.y);
+      } else if (direction.y < 0) {
+        distances.push(-y / direction.y);
+      }
+      return Math.max(0, Math.min(...distances.filter((distance) => distance >= 0)));
+    }
+
+    pointAlongRay(origin, direction, distance) {
+      return {
+        x: origin.x + direction.x * distance,
+        y: origin.y + direction.y * distance,
+      };
+    }
+
+    rayCircleDistance(origin, direction, circle) {
+      const offsetX = circle.x - origin.x;
+      const offsetY = circle.y - origin.y;
+      const projection = offsetX * direction.x + offsetY * direction.y;
+      if (projection <= 0) {
+        return null;
+      }
+
+      const perpendicularSquared = offsetX * offsetX + offsetY * offsetY - projection * projection;
+      const radiusSquared = circle.radius * circle.radius;
+      if (perpendicularSquared > radiusSquared) {
+        return null;
+      }
+
+      return projection - Math.sqrt(Math.max(0, radiusSquared - perpendicularSquared));
+    }
+
+    static rayAabbDistance(origin, direction, maxDistance, bounds) {
+      let near = 0;
+      let far = maxDistance;
+      for (const axis of ["x", "y"]) {
+        const minimum = bounds[axis];
+        const maximum = minimum + bounds[axis === "x" ? "width" : "height"];
+        if (Math.abs(direction[axis]) < 1e-8) {
+          if (origin[axis] < minimum || origin[axis] > maximum) {
+            return null;
+          }
+          continue;
+        }
+
+        let first = (minimum - origin[axis]) / direction[axis];
+        let second = (maximum - origin[axis]) / direction[axis];
+        if (first > second) {
+          [first, second] = [second, first];
+        }
+        near = Math.max(near, first);
+        far = Math.min(far, second);
+        if (near > far) {
+          return null;
+        }
+      }
+
+      return far < 0 || near > maxDistance ? null : Math.max(0, near);
     }
 
     static shortestAngleDifference(angle, previousAngle) {
@@ -861,44 +1049,34 @@
     }
 
     drawHeliostatMirrors() {
-      const { context, width, height } = this;
+      const { context } = this;
       const sun = this.heliostat.getSun();
       const receiver = this.heliostat.getReceiver();
       const selectedMirror = this.heliostat.getSelectedMirror();
-      const selectedBeam = this.heliostat.getBeamState(selectedMirror);
+      const beamReadings = this.heliostat.getMirrors().map((mirror) => ({
+        mirror,
+        beam: this.heliostat.getBeamState(mirror),
+      }));
+      const selectedBeam = beamReadings.find((reading) => reading.mirror === selectedMirror).beam;
+      const targetIlluminated = beamReadings.some((reading) => reading.beam.targetHit);
       const pulse = this.motionEnabled ? (Math.sin(this.simulationTime * 2.2) + 1) * 0.5 : 0.5;
 
-      context.save();
-      context.setLineDash([4, 8]);
-      context.lineDashOffset = this.motionEnabled ? -this.simulationTime * 18 : 0;
-      for (const mirror of this.heliostat.getMirrors()) {
+      for (const { mirror, beam } of beamReadings) {
         const layout = this.heliostat.getLayout(mirror);
-        const beam = this.heliostat.getBeamState(mirror);
         const isSelected = mirror === selectedMirror;
-        const beamAlpha = isSelected ? 0.37 + beam.alignment * 0.28 : 0.12 + beam.alignment * 0.09;
-
-        context.beginPath();
-        context.moveTo(sun.x, sun.y);
-        context.lineTo(layout.panelX, layout.panelY);
-        context.strokeStyle = `rgba(242, 192, 111, ${isSelected ? 0.32 : 0.15})`;
-        context.lineWidth = isSelected ? 1.5 : 1;
-        context.stroke();
-
-        const beamLength = Math.max(width, height) * 1.2;
-        let endpointX = layout.panelX + beam.reflectedX * beamLength;
-        let endpointY = layout.panelY + beam.reflectedY * beamLength;
-        if (isSelected && beam.alignment > 0.985) {
-          endpointX = receiver.x;
-          endpointY = receiver.y;
+        this.drawLightBeam(sun, beam.incomingEnd, isSelected, false);
+        if (!beam.incomingBlocked) {
+          this.drawLightBeam(
+            { x: layout.panelX, y: layout.panelY },
+            beam.reflectedEnd,
+            isSelected,
+            beam.targetHit,
+          );
         }
-        context.beginPath();
-        context.moveTo(layout.panelX, layout.panelY);
-        context.lineTo(endpointX, endpointY);
-        context.strokeStyle = `rgba(255, 190, 99, ${beamAlpha})`;
-        context.lineWidth = isSelected ? 2 : 1;
-        context.stroke();
+        if (isSelected && beam.blockPoint) {
+          this.drawBeamImpact(beam.blockPoint, pulse);
+        }
       }
-      context.restore();
 
       const sourceGlow = context.createRadialGradient(sun.x, sun.y, 1, sun.x, sun.y, 24);
       sourceGlow.addColorStop(0, "rgba(255, 227, 168, 0.9)");
@@ -922,13 +1100,13 @@
         receiver.y,
         receiver.radius * 2.8,
       );
-      receiverGlow.addColorStop(0, `rgba(255, 177, 80, ${0.14 + selectedBeam.alignment * 0.22})`);
+      receiverGlow.addColorStop(0, `rgba(255, 177, 80, ${targetIlluminated ? 0.5 + pulse * 0.16 : 0.12})`);
       receiverGlow.addColorStop(1, "rgba(255, 145, 55, 0)");
       context.fillStyle = receiverGlow;
       context.beginPath();
       context.arc(receiver.x, receiver.y, receiver.radius * 2.8, 0, Math.PI * 2);
       context.fill();
-      context.strokeStyle = selectedBeam.alignment > 0.985
+      context.strokeStyle = targetIlluminated
         ? `rgba(255, 211, 135, ${0.7 + pulse * 0.25})`
         : "rgba(222, 165, 90, 0.55)";
       context.lineWidth = 2;
@@ -945,6 +1123,58 @@
       for (const mirror of this.heliostat.getMirrors()) {
         this.drawMirrorMount(mirror, mirror === selectedMirror);
       }
+    }
+
+    drawLightBeam(start, end, isSelected, reachesTarget) {
+      const { context } = this;
+      if (Math.hypot(end.x - start.x, end.y - start.y) < 1) {
+        return;
+      }
+
+      context.save();
+      context.lineCap = "round";
+      context.beginPath();
+      context.moveTo(start.x, start.y);
+      context.lineTo(end.x, end.y);
+      context.strokeStyle = reachesTarget
+        ? "rgba(255, 208, 126, 0.52)"
+        : isSelected
+          ? "rgba(255, 164, 73, 0.38)"
+          : "rgba(242, 181, 91, 0.19)";
+      context.lineWidth = isSelected ? 9 : 5;
+      context.shadowColor = reachesTarget ? "rgba(255, 204, 117, 0.95)" : "rgba(255, 153, 66, 0.74)";
+      context.shadowBlur = isSelected ? 16 : 8;
+      context.stroke();
+
+      context.shadowBlur = 0;
+      context.strokeStyle = reachesTarget ? "rgba(255, 241, 203, 0.95)" : "rgba(255, 209, 146, 0.78)";
+      context.lineWidth = isSelected ? 1.7 : 1;
+      context.stroke();
+
+      context.setLineDash([2, 10]);
+      context.lineDashOffset = this.motionEnabled ? -this.simulationTime * 30 : 0;
+      context.strokeStyle = "rgba(255, 250, 225, 0.72)";
+      context.lineWidth = 1;
+      context.stroke();
+      context.restore();
+    }
+
+    drawBeamImpact(point, pulse) {
+      const { context } = this;
+      const radius = 4 + pulse * 2;
+      context.save();
+      context.shadowColor = "rgba(255, 102, 63, 0.9)";
+      context.shadowBlur = 12;
+      context.strokeStyle = "rgba(255, 139, 83, 0.92)";
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.arc(point.x, point.y, radius, 0, Math.PI * 2);
+      context.moveTo(point.x - radius * 1.8, point.y);
+      context.lineTo(point.x + radius * 1.8, point.y);
+      context.moveTo(point.x, point.y - radius * 1.8);
+      context.lineTo(point.x, point.y + radius * 1.8);
+      context.stroke();
+      context.restore();
     }
 
     drawMirrorMount(mirror, isSelected) {
@@ -1710,6 +1940,11 @@
     const mirrorAlignment = document.querySelector("#mirror-alignment");
     const mirrorAlignmentTrack = document.querySelector(".mirror-alignment-track");
     const mirrorAlignmentFill = document.querySelector("#mirror-alignment-fill");
+    const mirrorBeamStatus = document.querySelector("#beam-status");
+    const receiverTargetStatus = document.querySelector("#receiver-target-status");
+    const foundryReceiverStatus = document.querySelector("#foundry-receiver-status");
+    const foundryObjectiveHeading = document.querySelector("#foundry-objective-heading");
+    const foundryObjectiveCopy = document.querySelector("#foundry-objective-copy");
     let activeLevelIndex = 0;
     let activeViewName = "play";
     let mirrorHudState = "";
@@ -1718,10 +1953,31 @@
 
     function updateMirrorHud() {
       const mirror = game.heliostat.getSelectedMirror();
-      const beam = game.heliostat.getBeamState(mirror);
+      const beamReadings = game.heliostat.getMirrors().map((candidate) => ({
+        mirror: candidate,
+        beam: game.heliostat.getBeamState(candidate),
+      }));
+      const beam = beamReadings[game.heliostat.selectedIndex].beam;
+      const illuminatedMirror = beamReadings.find((reading) => reading.beam.targetHit);
+      const targetIlluminated = illuminatedMirror !== undefined;
       const orientation = ((mirror.angle * 180 / Math.PI) % 180 + 180) % 180;
       const alignment = Math.round(beam.alignment * 100);
-      const state = `${mirror.id}:${Math.round(orientation)}:${alignment}`;
+      const beamStatus = beam.incomingBlocked
+        ? `SOURCE BLOCKED · ${beam.incomingObstacleName}`
+        : beam.reflectedBlocked
+          ? `REFLECTION BLOCKED · ${beam.reflectedObstacleName}`
+          : beam.targetHit
+            ? "TARGET ILLUMINATED"
+            : alignment >= 98
+              ? "CLEAR PATH · TARGET MISSED"
+              : "BEAM MISALIGNED";
+      const beamState = beam.incomingBlocked || beam.reflectedBlocked
+        ? "blocked"
+        : beam.targetHit
+          ? "lit"
+          : "aiming";
+      const illuminatedMirrorId = illuminatedMirror ? illuminatedMirror.mirror.id : "";
+      const state = `${mirror.id}:${Math.round(orientation)}:${alignment}:${beamState}:${beamStatus}:${illuminatedMirrorId}`;
       if (state === mirrorHudState) {
         return;
       }
@@ -1732,6 +1988,20 @@
       mirrorAlignment.textContent = `${alignment}%`;
       mirrorAlignmentTrack.setAttribute("aria-valuenow", String(alignment));
       mirrorAlignmentFill.style.width = `${alignment}%`;
+      mirrorBeamStatus.dataset.state = beamState;
+      mirrorBeamStatus.querySelector("span").textContent = beamStatus;
+      receiverTargetStatus.dataset.state = targetIlluminated ? "lit" : "unlit";
+      receiverTargetStatus.textContent = targetIlluminated
+        ? `TARGET LIT · MIRROR ${illuminatedMirror.mirror.id}`
+        : "TARGET UNLIT · NO BEAM";
+      foundryReceiverStatus.textContent = targetIlluminated ? "RECEIVER ACTIVE" : "NO BEAM";
+      foundryReceiverStatus.dataset.state = targetIlluminated ? "lit" : beamState === "blocked" ? "blocked" : "aiming";
+      foundryObjectiveHeading.textContent = targetIlluminated
+        ? "FURNACE RECEIVER ACTIVE."
+        : "ILLUMINATE THE RECEIVER.";
+      foundryObjectiveCopy.textContent = targetIlluminated
+        ? "A clear beam is heating the Crucible."
+        : "Find a clear route around the pipes and machinery.";
       document.querySelectorAll("[data-mirror-select]").forEach((button) => {
         const selected = Number(button.dataset.mirrorSelect) === game.heliostat.selectedIndex;
         button.classList.toggle("is-selected", selected);
