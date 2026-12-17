@@ -1738,6 +1738,11 @@ h3 {
   color: #d78a72;
 }
 
+.collector-readout[data-state="disabled"] .collector-name i {
+  background: #d75b43;
+  box-shadow: 0 0 8px rgba(215, 91, 67, 0.7);
+}
+
 .collector-name {
   display: flex;
   align-items: center;
