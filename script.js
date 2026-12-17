@@ -3013,6 +3013,7 @@
             ? "lit"
             : "idle";
         readout.dataset.selected = String(collector === selectedCollector);
+        readout.setAttribute("aria-pressed", String(collector === selectedCollector));
         readout.querySelector(".collector-state").textContent = collector.data.health <= 0
           ? "DISABLED"
           : illuminated

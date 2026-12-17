@@ -1706,6 +1706,7 @@ h3 {
 }
 
 .collector-readout {
+  appearance: none;
   display: grid;
   min-height: 17px;
   grid-template-columns: minmax(0, 1fr) auto auto;
@@ -1716,7 +1717,9 @@ h3 {
   background: rgba(25, 30, 28, 0.5);
   color: #8e958b;
   font-size: 6px;
+  font-family: inherit;
   letter-spacing: 0.08em;
+  text-align: left;
   transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
   cursor: pointer;
   pointer-events: auto;
@@ -1731,6 +1734,11 @@ h3 {
 .collector-readout[data-selected="true"] {
   outline: 2px solid rgba(222, 165, 90, 0.72);
   outline-offset: 1px;
+}
+
+.collector-readout:focus-visible {
+  outline: 2px solid #fff1c8;
+  outline-offset: 3px;
 }
 
 .collector-readout[data-state="disabled"] {
