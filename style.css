@@ -1748,9 +1748,13 @@ h3 {
 }
 
 .collector-state {
-  color: #828b80;
-  font-size: 6px;
+  color: #9ba397;
+  font-size: 7px;
   font-weight: 500;
+}
+
+.collector-readout[data-state="disabled"] .collector-state {
+  color: #d78a72;
 }
 
 .collector-duration {
