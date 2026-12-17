@@ -1579,6 +1579,100 @@ p {
   color: #df8967;
 }
 
+.collector-monitor {
+  position: absolute;
+  top: 15%;
+  left: 50%;
+  z-index: 2;
+  width: min(270px, 31vw);
+  transform: translateX(-50%);
+  padding: 11px;
+  border: 1px solid rgba(204, 193, 159, 0.25);
+  background: rgba(9, 13, 13, 0.74);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.collector-monitor-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #a3a495;
+  font-size: 7px;
+  letter-spacing: 0.13em;
+}
+
+.collector-monitor-heading span:last-child {
+  color: #818a7f;
+  font-size: 6px;
+}
+
+.collector-readouts {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.collector-readout {
+  display: grid;
+  min-height: 17px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+  border: 1px solid rgba(204, 193, 159, 0.12);
+  background: rgba(25, 30, 28, 0.5);
+  color: #8e958b;
+  font-size: 6px;
+  letter-spacing: 0.08em;
+  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.collector-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.collector-name i {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+  border-radius: 50%;
+  background: #687267;
+}
+
+.collector-state {
+  color: #828b80;
+  font-size: 6px;
+  font-weight: 500;
+}
+
+.collector-duration {
+  min-width: 24px;
+  color: #9c9b8e;
+  text-align: right;
+}
+
+.collector-readout[data-state="lit"] {
+  border-color: rgba(230, 177, 97, 0.55);
+  background: rgba(180, 112, 43, 0.16);
+  color: #e8d2a8;
+}
+
+.collector-readout[data-state="lit"] .collector-name i {
+  background: #f0bf6a;
+  box-shadow: 0 0 10px rgba(255, 186, 78, 0.95);
+}
+
+.collector-readout[data-state="lit"] .collector-state,
+.collector-readout[data-state="lit"] .collector-duration {
+  color: #f1c77f;
+}
+
 .foundry-readout-value {
   margin: 13px 0 8px;
   color: #eee8d7;
@@ -2448,6 +2542,11 @@ p {
     display: none;
   }
 
+  .collector-monitor {
+    top: 14%;
+    width: min(240px, 30vw);
+  }
+
   .mirror-console {
     top: 14%;
     right: 3%;
@@ -2460,6 +2559,13 @@ p {
   .foundry-readout,
   .foundry-objective {
     display: none;
+  }
+
+  .collector-monitor {
+    top: 9%;
+    left: 50%;
+    width: min(230px, calc(100vw - 40px));
+    padding: 9px;
   }
 
   .mirror-console {

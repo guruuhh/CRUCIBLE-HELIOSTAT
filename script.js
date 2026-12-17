@@ -673,6 +673,8 @@
       this.animationSystem = new AnimationSystem();
       this.heliostat = new HeliostatSystem(this.animationSystem);
       this.collisionSystem = new CollisionSystem(config.collisionCellSize);
+      this.collectors = [];
+      this.onCollectorChange = () => {};
       this.pointerDrag = null;
       this.onMirrorChange = () => {};
       this.sceneEffects = {
@@ -726,6 +728,189 @@
 
     notifyMirrorChange() {
       this.onMirrorChange();
+    }
+
+    setCollectorChangeHandler(handler) {
+      this.onCollectorChange = handler;
+    }
+
+    notifyCollectorChange() {
+      this.onCollectorChange();
+    }
+
+    installCollectors() {
+      const routes = [
+        {
+          id: "collector-01",
+          speed: 0.5,
+          phase: 0,
+          points: [
+            { x: 0.29, y: 0.33 },
+            { x: 0.37, y: 0.39 },
+            { x: 0.44, y: 0.45 },
+            { x: 0.49, y: 0.53 },
+            { x: 0.43, y: 0.56 },
+            { x: 0.34, y: 0.51 },
+            { x: 0.29, y: 0.42 },
+          ],
+        },
+        {
+          id: "collector-02",
+          speed: 0.42,
+          phase: 0.8,
+          points: [
+            { x: 0.57, y: 0.51 },
+            { x: 0.64, y: 0.55 },
+            { x: 0.72, y: 0.55 },
+            { x: 0.76, y: 0.62 },
+            { x: 0.67, y: 0.66 },
+            { x: 0.58, y: 0.62 },
+            { x: 0.54, y: 0.56 },
+          ],
+        },
+        {
+          id: "collector-03",
+          speed: 0.47,
+          phase: 1.4,
+          points: [
+            { x: 0.23, y: 0.2 },
+            { x: 0.34, y: 0.25 },
+            { x: 0.43, y: 0.31 },
+            { x: 0.46, y: 0.38 },
+            { x: 0.39, y: 0.42 },
+            { x: 0.3, y: 0.37 },
+            { x: 0.26, y: 0.29 },
+          ],
+        },
+      ];
+
+      for (const route of routes) {
+        const entity = new Entity({
+          id: route.id,
+          kind: "collector",
+          width: 0,
+          height: 0,
+          data: {
+            path: route.points,
+            pathProgress: route.phase,
+            speed: route.speed,
+            angle: 0,
+            illuminated: false,
+            illuminationDuration: 0,
+            continuousIlluminationDuration: 0,
+            lastIlluminationDuration: 0,
+          },
+          update: (deltaTime, collector) => this.updateCollectorPosition(collector, deltaTime),
+        });
+        this.collectors.push(this.entityManager.add(entity));
+      }
+
+      this.syncCollectorsToCanvas();
+    }
+
+    syncCollectorsToCanvas() {
+      const width = Math.max(32, Math.min(42, this.width * 0.042));
+      const height = Math.max(18, width * 0.5);
+      for (const collector of this.collectors) {
+        collector.width = width;
+        collector.height = height;
+        const point = this.getCollectorPathPoint(collector.data.path, collector.data.pathProgress);
+        collector.x = point.x - width * 0.5;
+        collector.y = point.y - height * 0.5;
+        collector.previousX = collector.x;
+        collector.previousY = collector.y;
+        const nextPoint = this.getCollectorPathPoint(collector.data.path, collector.data.pathProgress + 0.02);
+        collector.data.angle = Math.atan2(nextPoint.y - point.y, nextPoint.x - point.x);
+      }
+    }
+
+    updateCollectorPosition(collector, deltaTime) {
+      const route = collector.data.path;
+      collector.data.pathProgress = (collector.data.pathProgress + deltaTime * collector.data.speed) % route.length;
+      const point = this.getCollectorPathPoint(route, collector.data.pathProgress);
+      const nextPoint = this.getCollectorPathPoint(route, collector.data.pathProgress + 0.02);
+      collector.x = point.x - collector.width * 0.5;
+      collector.y = point.y - collector.height * 0.5;
+      collector.data.angle = Math.atan2(nextPoint.y - point.y, nextPoint.x - point.x);
+    }
+
+    getCollectorPathPoint(points, progress) {
+      const pointCount = points.length;
+      const wrappedProgress = ((progress % pointCount) + pointCount) % pointCount;
+      const segment = Math.floor(wrappedProgress);
+      const amount = wrappedProgress - segment;
+      const previous = points[(segment - 1 + pointCount) % pointCount];
+      const start = points[segment];
+      const end = points[(segment + 1) % pointCount];
+      const next = points[(segment + 2) % pointCount];
+      const amountSquared = amount * amount;
+      const amountCubed = amountSquared * amount;
+      const interpolate = (axis) => 0.5 * (
+        2 * start[axis]
+        + (-previous[axis] + end[axis]) * amount
+        + (2 * previous[axis] - 5 * start[axis] + 4 * end[axis] - next[axis]) * amountSquared
+        + (-previous[axis] + 3 * start[axis] - 3 * end[axis] + next[axis]) * amountCubed
+      );
+
+      return {
+        x: interpolate("x") * this.width,
+        y: interpolate("y") * this.height,
+      };
+    }
+
+    updateCollectorIllumination(deltaTime) {
+      const sun = this.heliostat.getSun();
+      const segments = [];
+      for (const mirror of this.heliostat.getMirrors()) {
+        const layout = this.heliostat.getLayout(mirror);
+        const beam = this.heliostat.getBeamState(mirror);
+        segments.push({ start: sun, end: beam.incomingEnd });
+        if (!beam.incomingBlocked) {
+          segments.push({
+            start: { x: layout.panelX, y: layout.panelY },
+            end: beam.reflectedEnd,
+          });
+        }
+      }
+
+      for (const collector of this.collectors) {
+        const bounds = {
+          x: collector.x - 4,
+          y: collector.y - 4,
+          width: collector.width + 8,
+          height: collector.height + 8,
+        };
+        const illuminated = segments.some((segment) => Game.segmentIntersectsAabb(
+          segment.start,
+          segment.end,
+          bounds,
+        ));
+        if (illuminated) {
+          collector.data.illuminationDuration += deltaTime;
+          collector.data.continuousIlluminationDuration += deltaTime;
+        } else if (collector.data.illuminated) {
+          collector.data.lastIlluminationDuration = collector.data.continuousIlluminationDuration;
+          collector.data.continuousIlluminationDuration = 0;
+        }
+        collector.data.illuminated = illuminated;
+      }
+    }
+
+    static segmentIntersectsAabb(start, end, bounds) {
+      const directionX = end.x - start.x;
+      const directionY = end.y - start.y;
+      const length = Math.hypot(directionX, directionY);
+      if (length < 1e-8) {
+        return false;
+      }
+
+      const distance = HeliostatSystem.rayAabbDistance(
+        start,
+        { x: directionX / length, y: directionY / length },
+        length,
+        bounds,
+      );
+      return distance !== null && distance <= length;
     }
 
     getCanvasPoint(event) {
@@ -832,6 +1017,11 @@
       this.backgroundContext.setTransform(this.pixelRatio, 0, 0, this.pixelRatio, 0, 0);
       this.backgroundCacheDirty = true;
       this.heliostat.resize(this.width, this.height);
+      if (this.collectors.length === 0) {
+        this.installCollectors();
+      } else {
+        this.syncCollectorsToCanvas();
+      }
       this.syncEnvironmentColliders();
     }
 
@@ -887,8 +1077,10 @@
       this.animationSystem.update(deltaTime);
       this.notifyMirrorChange();
       this.entityManager.update(deltaTime);
+      this.updateCollectorIllumination(deltaTime);
       this.collisionSystem.detect(this.entityManager.getAll());
       this.entityManager.removeInactive();
+      this.notifyCollectorChange();
       this.fillAmbientParticles();
     }
 
@@ -1044,7 +1236,9 @@
         this.sceneEffects.secondaryGearRotation,
       );
       this.drawSlagChannel(this.sceneEffects.slagPhase);
+      this.drawCollectorPaths();
       this.drawHeliostatMirrors();
+      this.drawCollectors();
       this.drawFoundrySparks(this.interpolationAlpha);
     }
 
@@ -1698,6 +1892,100 @@
       context.restore();
     }
 
+    drawCollectorPaths() {
+      const { context } = this;
+      context.save();
+      context.setLineDash([3, 8]);
+      context.lineWidth = 1;
+      for (const collector of this.collectors) {
+        const points = collector.data.path;
+        const segments = points.length * 10;
+        context.beginPath();
+        for (let step = 0; step <= segments; step += 1) {
+          const point = this.getCollectorPathPoint(points, (step / segments) * points.length);
+          if (step === 0) {
+            context.moveTo(point.x, point.y);
+          } else {
+            context.lineTo(point.x, point.y);
+          }
+        }
+        context.closePath();
+        context.strokeStyle = collector.data.illuminated
+          ? "rgba(248, 192, 106, 0.32)"
+          : "rgba(199, 183, 142, 0.13)";
+        context.stroke();
+      }
+      context.restore();
+    }
+
+    drawCollectors() {
+      const { context } = this;
+      for (const collector of this.collectors) {
+        const x = collector.previousX + (collector.x - collector.previousX) * this.interpolationAlpha;
+        const y = collector.previousY + (collector.y - collector.previousY) * this.interpolationAlpha;
+        const centerX = x + collector.width * 0.5;
+        const centerY = y + collector.height * 0.5;
+        const isIlluminated = collector.data.illuminated;
+        const glowRadius = collector.width * 0.9;
+
+        if (isIlluminated) {
+          const glow = context.createRadialGradient(centerX, centerY, 1, centerX, centerY, glowRadius);
+          glow.addColorStop(0, "rgba(255, 207, 123, 0.48)");
+          glow.addColorStop(0.35, "rgba(245, 163, 67, 0.2)");
+          glow.addColorStop(1, "rgba(245, 140, 50, 0)");
+          context.fillStyle = glow;
+          context.beginPath();
+          context.arc(centerX, centerY, glowRadius, 0, Math.PI * 2);
+          context.fill();
+        }
+
+        context.save();
+        context.translate(centerX, centerY);
+        context.rotate(collector.data.angle);
+        const halfWidth = collector.width * 0.5;
+        const halfHeight = collector.height * 0.5;
+        const chassis = context.createLinearGradient(0, -halfHeight, 0, halfHeight);
+        chassis.addColorStop(0, isIlluminated ? "#d7b371" : "#7f8980");
+        chassis.addColorStop(0.28, "#3d4943");
+        chassis.addColorStop(1, "#111817");
+        context.fillStyle = "#080c0c";
+        context.fillRect(-halfWidth, -halfHeight * 0.55, collector.width, collector.height * 0.72);
+        context.fillStyle = chassis;
+        context.fillRect(-halfWidth * 0.84, -halfHeight * 0.5, collector.width * 0.8, collector.height * 0.52);
+        context.strokeStyle = isIlluminated ? "rgba(255, 214, 137, 0.92)" : "rgba(185, 194, 177, 0.66)";
+        context.lineWidth = 1;
+        context.strokeRect(-halfWidth * 0.84, -halfHeight * 0.5, collector.width * 0.8, collector.height * 0.52);
+
+        context.fillStyle = "#151c1a";
+        for (const wheelX of [-halfWidth * 0.56, halfWidth * 0.43]) {
+          context.beginPath();
+          context.arc(wheelX, halfHeight * 0.28, Math.max(2, collector.height * 0.17), 0, Math.PI * 2);
+          context.fill();
+          context.strokeStyle = "rgba(187, 192, 177, 0.54)";
+          context.stroke();
+        }
+
+        context.fillStyle = isIlluminated ? "#fff0bc" : "#c88646";
+        context.shadowColor = isIlluminated ? "rgba(255, 194, 93, 0.95)" : "rgba(223, 128, 57, 0.55)";
+        context.shadowBlur = isIlluminated ? 12 : 4;
+        context.beginPath();
+        context.arc(halfWidth * 0.48, -halfHeight * 0.05, Math.max(2, collector.height * 0.12), 0, Math.PI * 2);
+        context.fill();
+        context.restore();
+
+        context.save();
+        context.fillStyle = isIlluminated ? "#f5cc80" : "rgba(202, 202, 181, 0.74)";
+        context.font = "6px sans-serif";
+        context.textAlign = "center";
+        const number = collector.id.slice(-2);
+        const label = isIlluminated
+          ? `C${number} · ${collector.data.continuousIlluminationDuration.toFixed(1)}s`
+          : `C${number}`;
+        context.fillText(label, centerX, y - 4);
+        context.restore();
+      }
+    }
+
     drawFoundrySparks(interpolationAlpha) {
       const { context } = this;
       for (const particle of this.entityManager.getAll()) {
@@ -1945,9 +2233,15 @@
     const foundryReceiverStatus = document.querySelector("#foundry-receiver-status");
     const foundryObjectiveHeading = document.querySelector("#foundry-objective-heading");
     const foundryObjectiveCopy = document.querySelector("#foundry-objective-copy");
+    const collectorActiveCount = document.querySelector("#collector-active-count");
+    const collectorReadouts = new Map(
+      Array.from(document.querySelectorAll("[data-collector-status]"))
+        .map((readout) => [readout.dataset.collectorStatus, readout]),
+    );
     let activeLevelIndex = 0;
     let activeViewName = "play";
     let mirrorHudState = "";
+    let collectorHudState = "";
 
     const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -2010,6 +2304,29 @@
     }
 
     game.setMirrorChangeHandler(updateMirrorHud);
+
+    function updateCollectorHud() {
+      const activeCollectors = game.collectors.filter((collector) => collector.data.illuminated);
+      const state = game.collectors
+        .map((collector) => `${collector.id}:${collector.data.illuminated}:${Math.floor(collector.data.illuminationDuration * 10)}`)
+        .join("|");
+      if (state === collectorHudState) {
+        return;
+      }
+      collectorHudState = state;
+      collectorActiveCount.textContent = `${activeCollectors.length} / ${game.collectors.length} ACTIVE`;
+
+      for (const collector of game.collectors) {
+        const readout = collectorReadouts.get(collector.id);
+        const illuminated = collector.data.illuminated;
+        readout.dataset.state = illuminated ? "lit" : "idle";
+        readout.querySelector(".collector-state").textContent = illuminated ? "ILLUMINATED" : "WAITING";
+        readout.querySelector(".collector-duration").textContent = `${collector.data.illuminationDuration.toFixed(1)}s`;
+      }
+    }
+
+    game.setCollectorChangeHandler(updateCollectorHud);
+    updateCollectorHud();
 
     function setMotionPreference(enabled) {
       reducedMotion.checked = enabled;
