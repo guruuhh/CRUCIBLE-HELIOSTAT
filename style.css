@@ -1,8 +1,14 @@
 :root {
   color-scheme: dark;
-  font-family: "Segoe UI", "Arial Narrow", Arial, sans-serif;
+  font-family: var(--font-ui);
   background: #0c1112;
   color: #e7e5dc;
+  --font-ui: "Segoe UI", Arial, sans-serif;
+  --font-display: "Segoe UI", "Arial Narrow", Arial, sans-serif;
+  --font-label: "Arial Narrow", "Segoe UI", Arial, sans-serif;
+  --font-data: "Cascadia Mono", Consolas, "Courier New", monospace;
+  --type-caption: 0.5625rem;
+  --type-body: 0.875rem;
   --accent: #d7a85a;
   --accent-rgb: 215, 168, 90;
   --accent-strength: 0.6;
@@ -190,7 +196,7 @@ input:focus-visible {
   display: block;
   margin-top: 5px;
   color: #87918c;
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 500;
   letter-spacing: 0.2em;
 }
@@ -201,7 +207,7 @@ input:focus-visible {
   align-items: center;
   gap: 9px;
   color: #9aa39c;
-  font-size: 9px;
+  font-size: 10px;
   letter-spacing: 0.14em;
 }
 
@@ -260,9 +266,9 @@ input:focus-visible {
 .settings-footnote,
 .instruction-card > span,
 .manual-note {
-  font-family: "Arial Narrow", "Segoe UI", Arial, sans-serif;
-  font-size: 9px;
-  letter-spacing: 0.15em;
+  font-family: var(--font-label);
+  font-size: var(--type-caption);
+  letter-spacing: 0.13em;
 }
 
 .sidebar-heading {
@@ -385,7 +391,7 @@ input:focus-visible {
   align-items: center;
   justify-content: space-between;
   color: #86908a;
-  font-size: 8px;
+  font-size: 9px;
 }
 
 .page-meta > span:first-child {
@@ -493,6 +499,33 @@ p {
   margin-top: 0;
 }
 
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+}
+
+#local-time,
+#page-counter,
+#briefing-sector,
+#foundry-coordinate-sector,
+#foundry-sector,
+#mirror-angle,
+#mirror-alignment,
+#energy-value,
+#score-value,
+#timer-value,
+#action-value,
+#gravity-value,
+.topbar-coordinates,
+.feed-readout b,
+.collector-duration,
+.foundry-readout-value,
+.foundry-metrics b {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+}
+
 .hero-copy h1,
 .section-heading h2 {
   margin: 26px 0 19px;
@@ -513,9 +546,9 @@ p {
   max-width: 400px;
   margin: 0;
   color: #a5aaa1;
-  font-size: 13px;
-  font-weight: 350;
-  line-height: 1.8;
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1.75;
 }
 
 .hero-actions,
@@ -538,7 +571,7 @@ p {
   background: var(--accent);
   color: #141816;
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -569,8 +602,8 @@ p {
   background: transparent;
   color: #c9c6ba;
   cursor: pointer;
-  font-size: 9px;
-  letter-spacing: 0.14em;
+  font-size: 10px;
+  letter-spacing: 0.12em;
   transition: color 180ms ease;
 }
 
@@ -593,7 +626,7 @@ p {
   gap: 10px;
   margin-top: 48px;
   color: #6e7a74;
-  font-size: 8px;
+  font-size: 9px;
 }
 
 .caption-rule {
@@ -621,7 +654,7 @@ p {
   justify-content: space-between;
   padding: 0 12px;
   color: #85908a;
-  font-size: 7px;
+  font-size: 8px;
 }
 
 .foundry-actions {
@@ -719,7 +752,7 @@ p {
   flex-direction: column;
   gap: 5px;
   color: #a5a396;
-  font-size: 7px;
+  font-size: 8px;
 }
 
 .feed-stamp {
@@ -729,7 +762,7 @@ p {
 
 .feed-stamp strong {
   color: #ddc186;
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 600;
 }
 
@@ -746,7 +779,7 @@ p {
 
 .feed-readout b {
   color: #c7c7b9;
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 500;
 }
 
@@ -755,7 +788,7 @@ p {
   align-items: center;
   gap: 6px;
   color: #a8b291;
-  font-size: 7px;
+  font-size: 8px;
 }
 
 .pulse-label i {
@@ -773,19 +806,19 @@ p {
 
 .mission-teaser .micro-label {
   color: #7a8580;
-  font-size: 7px;
+  font-size: 8px;
 }
 
 .mission-teaser strong {
   color: #eee8d8;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.1em;
 }
 
 .mission-teaser > span:last-child {
   color: #9a9d90;
-  font-size: 8px;
+  font-size: 9px;
   letter-spacing: 0.1em;
 }
 
@@ -809,7 +842,7 @@ p {
   max-width: 540px;
   margin: 0;
   color: #a2aaa0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.7;
 }
 
@@ -855,12 +888,12 @@ p {
 
 .level-number {
   color: var(--accent);
-  font-size: 8px;
+  font-size: 9px;
 }
 
 .level-number i {
   color: #808981;
-  font-size: 7px;
+  font-size: 8px;
   font-style: normal;
 }
 
@@ -873,7 +906,7 @@ p {
 
 .level-card strong {
   color: #e8e5da;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.08em;
 }
@@ -881,7 +914,7 @@ p {
 .level-detail {
   margin-top: 5px;
   color: #89928a;
-  font-size: 7px;
+  font-size: 8px;
 }
 
 .level-select {
@@ -892,7 +925,7 @@ p {
   margin-top: auto;
   padding-top: 13px;
   color: #8d978f;
-  font-size: 7px;
+  font-size: 8px;
 }
 
 .level-select b {
@@ -908,7 +941,7 @@ p {
   padding: 12px 0;
   border-top: 1px solid var(--line);
   color: #909890;
-  font-size: 8px;
+  font-size: 9px;
   letter-spacing: 0.14em;
 }
 
@@ -933,7 +966,7 @@ p {
   min-height: 37px;
   gap: 12px;
   padding: 0 12px;
-  font-size: 8px;
+  font-size: 9px;
 }
 
 .briefing-card {
@@ -994,7 +1027,7 @@ p {
 
 .briefing-content .micro-label {
   color: #90988d;
-  font-size: 8px;
+  font-size: 9px;
 }
 
 .briefing-content .micro-label span {
@@ -1014,7 +1047,7 @@ p {
   max-width: 510px;
   margin: 0;
   color: #9ba39a;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.7;
 }
 
@@ -1024,14 +1057,14 @@ p {
   gap: 25px;
   margin-top: 19px;
   color: #77827a;
-  font-size: 7px;
+  font-size: 8px;
 }
 
 .briefing-stats b {
   display: block;
   margin-top: 5px;
   color: #d2c8ad;
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 500;
 }
 
@@ -1069,7 +1102,7 @@ p {
 
 .setting-copy small {
   color: #8f9990;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .toggle-control {
@@ -1141,7 +1174,7 @@ p {
 .range-control output {
   min-width: 34px;
   color: #d5c193;
-  font-size: 9px;
+  font-size: 10px;
   text-align: right;
 }
 
@@ -1151,7 +1184,7 @@ p {
   gap: 9px;
   margin-top: 22px;
   color: #aab19f;
-  font-size: 8px;
+  font-size: 9px;
 }
 
 .settings-footnote .status-light {
@@ -1162,7 +1195,7 @@ p {
 .settings-footnote span:last-child {
   margin-left: auto;
   color: #748077;
-  font-size: 7px;
+  font-size: 8px;
 }
 
 .instruction-grid {
@@ -1181,7 +1214,7 @@ p {
 
 .instruction-card > span {
   color: var(--accent);
-  font-size: 8px;
+  font-size: 9px;
 }
 
 .instruction-card > span i {
@@ -1192,14 +1225,14 @@ p {
 .instruction-card h3 {
   margin: 21px 0 8px;
   color: #e5e2d7;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 550;
 }
 
 .instruction-card p {
   margin: 0;
   color: #969f95;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.7;
 }
 
@@ -1209,7 +1242,7 @@ p {
   gap: 11px;
   margin-top: 19px;
   color: #869188;
-  font-size: 8px;
+  font-size: 9px;
 }
 
 .manual-note-mark {
@@ -2401,7 +2434,7 @@ p {
 
   .topbar-status {
     gap: 6px;
-    font-size: 7px;
+    font-size: 8px;
   }
 
   .workspace {
@@ -2462,7 +2495,7 @@ p {
 
   .page-meta {
     flex-basis: 39px;
-    font-size: 7px;
+    font-size: 8px;
   }
 
   .screen-container {
@@ -2483,7 +2516,7 @@ p {
 
   .hero-description {
     max-width: 360px;
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .hero-actions {
@@ -2523,7 +2556,7 @@ p {
   }
 
   .section-lede {
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .level-grid {
@@ -2545,7 +2578,7 @@ p {
   .level-number {
     grid-row: 1 / span 2;
     align-self: center;
-    font-size: 8px;
+    font-size: 9px;
   }
 
   .level-number i {
@@ -2558,7 +2591,7 @@ p {
 
   .level-card strong {
     grid-column: 2;
-    font-size: 10px;
+    font-size: 11px;
   }
 
   .level-detail {
@@ -2582,13 +2615,13 @@ p {
 
   .selection-footer > span {
     gap: 5px;
-    font-size: 7px;
+    font-size: 8px;
   }
 
   .button-compact {
     min-width: 0;
     min-height: 34px;
-    font-size: 7px;
+    font-size: 8px;
   }
 
   .briefing-card {
@@ -2627,7 +2660,7 @@ p {
 
   .setting-copy small {
     max-width: 225px;
-    font-size: 9px;
+    font-size: 10px;
     line-height: 1.5;
   }
 
@@ -2638,7 +2671,7 @@ p {
 
   .settings-footnote {
     flex-wrap: wrap;
-    font-size: 7px;
+    font-size: 8px;
   }
 
   .settings-footnote span:last-child {
@@ -2663,7 +2696,7 @@ p {
 
   .bottombar {
     flex-basis: 40px;
-    font-size: 6px;
+    font-size: 7px;
   }
 
   .footer-center {
