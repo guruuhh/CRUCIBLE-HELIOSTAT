@@ -2923,6 +2923,7 @@
     let runStateCache = "";
 
     const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let motionPreferenceOverridden = false;
 
     function updateMirrorHud() {
       const mirror = game.heliostat.getSelectedMirror();
@@ -3305,7 +3306,14 @@
       }
     });
 
+    motionPreference.addEventListener("change", (event) => {
+      if (!motionPreferenceOverridden) {
+        setMotionPreference(event.matches);
+      }
+    });
+
     reducedMotion.addEventListener("change", () => {
+      motionPreferenceOverridden = true;
       setMotionPreference(reducedMotion.checked);
     });
 
