@@ -4,16 +4,203 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#101416">
-    <meta name="description" content="Crucible Heliostat — a canvas game in progress.">
-    <title>Crucible Heliostat</title>
+    <meta name="description" content="G1717 — heliostat field operations.">
+    <title>G1717 — Crucible Heliostat</title>
     <link rel="stylesheet" href="style.css">
     <script src="script.js" defer></script>
   </head>
   <body>
     <main class="game-shell">
-      <canvas id="game-canvas" aria-label="Crucible Heliostat game canvas">
+      <canvas id="game-canvas" aria-hidden="true">
         Your browser does not support HTML Canvas.
       </canvas>
+      <div class="screen-shade" aria-hidden="true"></div>
+      <a class="skip-link" href="#screen-container">Skip to menu</a>
+
+      <div class="interface">
+        <header class="topbar">
+          <a class="brand" href="#home" data-action="home" aria-label="G1717 home">
+            <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="brand-name">G1717 <small>HELIOSTAT PROGRAM</small></span>
+          </a>
+          <div class="topbar-status">
+            <span class="status-light" aria-hidden="true"></span>
+            <span>FIELD NETWORK</span>
+            <strong>ONLINE</strong>
+          </div>
+          <div class="topbar-coordinates">37° 14′ 08″ N <span>/</span> 115° 48′ 22″ W</div>
+        </header>
+
+        <div class="workspace">
+          <aside class="sidebar" aria-label="Main navigation">
+            <div class="sidebar-heading">OPERATIONS</div>
+            <nav class="primary-nav">
+              <button class="nav-button is-active" type="button" data-view="play" aria-current="page">
+                <span class="nav-index">01</span><span>Play</span><span class="nav-arrow" aria-hidden="true">↗</span>
+              </button>
+              <button class="nav-button" type="button" data-view="levels">
+                <span class="nav-index">02</span><span>Level selection</span><span class="nav-arrow" aria-hidden="true">↗</span>
+              </button>
+              <button class="nav-button" type="button" data-view="settings">
+                <span class="nav-index">03</span><span>Settings</span><span class="nav-arrow" aria-hidden="true">↗</span>
+              </button>
+              <button class="nav-button" type="button" data-view="instructions">
+                <span class="nav-index">04</span><span>Instructions</span><span class="nav-arrow" aria-hidden="true">↗</span>
+              </button>
+            </nav>
+
+            <div class="sidebar-footer">
+              <div class="sidebar-rule"></div>
+              <span class="micro-label">SOLAR ARRAY</span>
+              <strong>SECTOR 07 / G-17</strong>
+              <span class="sidebar-coordinate">LOCAL TIME <span id="local-time">--:--:--</span></span>
+            </div>
+          </aside>
+
+          <div class="main-column">
+            <div class="page-meta">
+              <span><span class="meta-dot"></span> CRUCIBLE HELIOSTAT</span>
+              <span id="page-counter">MENU // 01</span>
+            </div>
+
+            <div class="screen-container" id="screen-container" tabindex="-1">
+              <section class="view is-active" id="play-view" aria-labelledby="play-title">
+                <div class="home-layout">
+                  <div class="hero-copy">
+                    <div class="eyebrow"><span class="eyebrow-line"></span> FIELD OPERATIONS DIVISION <span class="eyebrow-code">EST. 17.17</span></div>
+                    <h1 id="play-title">CONTROL<br><span>THE LIGHT.</span></h1>
+                    <p class="hero-description">A new frontier is taking shape in the desert. Align the mirror fields. Harness the sun. Keep the Crucible alive.</p>
+                    <div class="hero-actions">
+                      <button class="button button-primary" type="button" data-view="briefing">
+                        <span class="button-icon" aria-hidden="true">▶</span>
+                        <span>Play</span>
+                        <span class="button-end" aria-hidden="true">↗</span>
+                      </button>
+                      <button class="text-button" type="button" data-view="levels">SELECT A SECTOR <span aria-hidden="true">→</span></button>
+                    </div>
+                    <div class="hero-caption"><span class="caption-rule"></span> YOUR SHIFT BEGINS AT FIRST LIGHT</div>
+                  </div>
+
+                  <div class="hero-aside">
+                    <div class="aside-topline"><span>LIVE FEED</span><span>CAM 07-A</span></div>
+                    <div class="feed-frame">
+                      <div class="feed-reticle" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></div>
+                      <div class="feed-stamp"><span>ARRAY STATUS</span><strong>CALIBRATING</strong></div>
+                      <div class="feed-readout"><span>HELIOSTAT FIELD</span><b>37.2481° N</b><b>115.8042° W</b></div>
+                    </div>
+                    <div class="feed-bottom"><span>DESERT RESEARCH ZONE</span><span class="pulse-label"><i></i> SIGNAL STABLE</span></div>
+                    <div class="mission-teaser">
+                      <span class="micro-label">CURRENT OPERATION</span>
+                      <strong id="selected-level-name">DAWNFALL REACH</strong>
+                      <span id="selected-level-subtitle">SECTOR 01 <i>/</i> THE FIRST ALIGNMENT</span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="view" id="briefing-view" aria-labelledby="briefing-title" aria-hidden="true" inert>
+                <div class="section-heading">
+                  <div class="eyebrow"><span class="eyebrow-line"></span> MISSION CONTROL <span class="eyebrow-code">BRIEFING / 01</span></div>
+                  <h2 id="briefing-title">YOUR FIRST<br><span>ALIGNMENT.</span></h2>
+                  <p class="section-lede">The desert array is waiting. Review your assigned sector before taking the field.</p>
+                </div>
+                <div class="briefing-card">
+                  <div class="briefing-art" aria-hidden="true"><span class="briefing-sun"></span><span class="briefing-orbit"></span><span class="briefing-grid"></span></div>
+                  <div class="briefing-content">
+                    <div class="micro-label">ASSIGNED SECTOR <span id="briefing-sector">01</span></div>
+                    <h3 id="briefing-level">DAWNFALL REACH</h3>
+                    <p id="briefing-description">Bring the dormant heliostat field online and establish a clean beam to the receiver tower.</p>
+                    <div class="briefing-stats"><span>CONDITION <b>STABLE</b></span><span>OBJECTIVE <b>ALIGN ARRAY</b></span></div>
+                  </div>
+                </div>
+                <div class="section-actions">
+                  <button class="button button-primary" type="button" data-action="deployment">
+                    <span class="button-icon" aria-hidden="true">▶</span><span>Begin deployment</span><span class="button-end" aria-hidden="true">↗</span>
+                  </button>
+                  <button class="text-button" type="button" data-view="levels">CHANGE SECTOR <span aria-hidden="true">→</span></button>
+                </div>
+                <p class="deployment-note" id="deployment-note" role="status" hidden>DEPLOYMENT QUEUED <span>— FIELD SIMULATION INITIALIZATION IS NEXT.</span></p>
+              </section>
+
+              <section class="view" id="levels-view" aria-labelledby="levels-title" aria-hidden="true" inert>
+                <div class="section-heading">
+                  <div class="eyebrow"><span class="eyebrow-line"></span> FIELD OPERATIONS <span class="eyebrow-code">ROUTE SELECT</span></div>
+                  <h2 id="levels-title">CHOOSE YOUR<br><span>SECTOR.</span></h2>
+                  <p class="section-lede">Every field has its own conditions. Select an operation to review its briefing.</p>
+                </div>
+                <div class="level-grid">
+                  <button class="level-card is-selected" type="button" data-level="0" aria-pressed="true">
+                    <span class="level-number">01 <i>/ AVAILABLE</i></span>
+                    <span class="level-symbol" aria-hidden="true">◉</span>
+                    <strong>DAWNFALL REACH</strong>
+                    <span class="level-detail">THE FIRST ALIGNMENT</span>
+                    <span class="level-select">SELECT SECTOR <b>↗</b></span>
+                  </button>
+                  <button class="level-card" type="button" data-level="1" aria-pressed="false">
+                    <span class="level-number">02 <i>/ AVAILABLE</i></span>
+                    <span class="level-symbol" aria-hidden="true">⌁</span>
+                    <strong>BLACKGLASS BASIN</strong>
+                    <span class="level-detail">THE MIRROR MAZE</span>
+                    <span class="level-select">SELECT SECTOR <b>↗</b></span>
+                  </button>
+                  <button class="level-card" type="button" data-level="2" aria-pressed="false">
+                    <span class="level-number">03 <i>/ AVAILABLE</i></span>
+                    <span class="level-symbol" aria-hidden="true">⟁</span>
+                    <strong>THE CRUCIBLE</strong>
+                    <span class="level-detail">THE FINAL TRANSFER</span>
+                    <span class="level-select">SELECT SECTOR <b>↗</b></span>
+                  </button>
+                </div>
+                <div class="selection-footer">
+                  <span><i class="status-light"></i> SELECTED <b id="level-selection-name">DAWNFALL REACH</b></span>
+                  <button class="button button-compact" type="button" data-view="briefing">OPEN BRIEFING <span aria-hidden="true">↗</span></button>
+                </div>
+              </section>
+
+              <section class="view" id="settings-view" aria-labelledby="settings-title" aria-hidden="true" inert>
+                <div class="section-heading">
+                  <div class="eyebrow"><span class="eyebrow-line"></span> SYSTEM CONFIGURATION <span class="eyebrow-code">PREFERENCES</span></div>
+                  <h2 id="settings-title">TUNE YOUR<br><span>CONSOLE.</span></h2>
+                  <p class="section-lede">Adjust the interface to your preference. Changes apply immediately.</p>
+                </div>
+                <div class="settings-list">
+                  <label class="setting-row" for="reduced-motion">
+                    <span class="setting-copy"><strong>Reduced motion</strong><small>Pause ambient movement and interface transitions.</small></span>
+                    <span class="toggle-control"><input id="reduced-motion" type="checkbox"><i aria-hidden="true"></i></span>
+                  </label>
+                  <label class="setting-row" for="accent-level">
+                    <span class="setting-copy"><strong>Accent intensity</strong><small>Adjust the warmth of the field display.</small></span>
+                    <span class="range-control"><input id="accent-level" type="range" min="0" max="100" value="60"><output for="accent-level">60%</output></span>
+                  </label>
+                </div>
+                <div class="settings-footnote"><span class="status-light"></span> ALL SYSTEMS NOMINAL <span>CONFIGURATION STORED FOR THIS SESSION</span></div>
+              </section>
+
+              <section class="view" id="instructions-view" aria-labelledby="instructions-title" aria-hidden="true" inert>
+                <div class="section-heading">
+                  <div class="eyebrow"><span class="eyebrow-line"></span> FIELD MANUAL <span class="eyebrow-code">REV. 01</span></div>
+                  <h2 id="instructions-title">READ THE<br><span>FIELD.</span></h2>
+                  <p class="section-lede">The sun is your source. The receiver is your objective. The array is your instrument.</p>
+                </div>
+                <div class="instruction-grid">
+                  <article class="instruction-card"><span>01 <i> / OBSERVE</i></span><h3>Read the conditions.</h3><p>Check the sun angle and field status before you make an adjustment.</p></article>
+                  <article class="instruction-card"><span>02 <i> / ALIGN</i></span><h3>Turn the mirrors.</h3><p>Direct reflected sunlight through the array and toward the receiver.</p></article>
+                  <article class="instruction-card"><span>03 <i> / STABILIZE</i></span><h3>Hold the beam.</h3><p>Keep the transfer steady as the sun moves across the horizon.</p></article>
+                </div>
+                <div class="manual-note"><span class="manual-note-mark">i</span><span>CONTROL INPUTS WILL BE INTRODUCED WITH THE FIELD SIMULATION.</span></div>
+              </section>
+
+              <div class="view-announcer" id="view-announcer" aria-live="polite" aria-atomic="true"></div>
+            </div>
+
+            <footer class="bottombar">
+              <span>G1717 <i>×</i> CH / FIELD TERMINAL</span>
+              <span class="footer-center">ENERGY IS EVERYTHING.</span>
+              <span>BUILD 0.1.7 <i>—</i> <span id="footer-view">MAIN MENU</span></span>
+            </footer>
+          </div>
+        </div>
+      </div>
     </main>
   </body>
 </html>
