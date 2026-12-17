@@ -138,15 +138,8 @@
                   <button class="level-card" type="button" data-level="1" aria-pressed="false">
                     <span class="level-number">02 <i>/ AVAILABLE</i></span>
                     <span class="level-symbol" aria-hidden="true">⌁</span>
-                    <strong>BLACKGLASS BASIN</strong>
-                    <span class="level-detail">THE MIRROR MAZE</span>
-                    <span class="level-select">SELECT SECTOR <b>↗</b></span>
-                  </button>
-                  <button class="level-card" type="button" data-level="2" aria-pressed="false">
-                    <span class="level-number">03 <i>/ AVAILABLE</i></span>
-                    <span class="level-symbol" aria-hidden="true">⟁</span>
-                    <strong>THE CRUCIBLE</strong>
-                    <span class="level-detail">THE FINAL TRANSFER</span>
+                    <strong>CRUCIBLE OVERLOAD</strong>
+                    <span class="level-detail">DUAL COLLECTOR TRANSFER</span>
                     <span class="level-select">SELECT SECTOR <b>↗</b></span>
                   </button>
                 </div>
@@ -171,6 +164,14 @@
                     <span class="setting-copy"><strong>Accent intensity</strong><small>Adjust the warmth of the field display.</small></span>
                     <span class="range-control"><input id="accent-level" type="range" min="0" max="100" value="60"><output for="accent-level">60%</output></span>
                   </label>
+                  <label class="setting-row" for="audio-muted">
+                    <span class="setting-copy"><strong>Audio</strong><small>Mute generated ambience and gameplay feedback.</small></span>
+                    <span class="toggle-control"><input id="audio-muted" type="checkbox"><i aria-hidden="true"></i></span>
+                  </label>
+                  <label class="setting-row" for="audio-volume">
+                    <span class="setting-copy"><strong>Audio volume</strong><small>Adjust the industrial sound bed and effects.</small></span>
+                    <span class="range-control"><input id="audio-volume" type="range" min="0" max="100" value="35"><output for="audio-volume">35%</output></span>
+                  </label>
                 </div>
                 <div class="settings-footnote"><span class="status-light"></span> ALL SYSTEMS NOMINAL <span>CONFIGURATION STORED FOR THIS SESSION</span></div>
               </section>
@@ -186,7 +187,7 @@
                   <article class="instruction-card"><span>02 <i> / ALIGN</i></span><h3>Turn the mirrors.</h3><p>Direct reflected sunlight through the array and toward the receiver.</p></article>
                   <article class="instruction-card"><span>03 <i> / STABILIZE</i></span><h3>Clear the path.</h3><p>Avoid pipes and machinery, then hold a steady beam on the receiver.</p></article>
                 </div>
-                <div class="manual-note"><span class="manual-note-mark">i</span><span>SELECT A MIRROR MOUNT, THEN ROTATE IT TO REFLECT SUNLIGHT INTO THE RECEIVER. USE A / D OR THE ARROW KEYS.</span></div>
+                <div class="manual-note"><span class="manual-note-mark">i</span><span>ROTATE WITH A / D OR ARROWS. USE T TO SWITCH THE SELECTED COLLECTOR'S TRACK; SELECT COLLECTORS WITH 1–3. MIRROR ACTIONS USE ENERGY, AND GRAVITY SHIFTS AFTER EVERY FIFTH VALID ACTION.</span></div>
               </section>
 
               <section class="view foundry-view" id="foundry-view" aria-labelledby="foundry-title" aria-hidden="true" inert>
@@ -194,7 +195,11 @@
                   <div class="foundry-topline">
                     <span class="foundry-live"><i></i> ENVIRONMENT ACTIVE</span>
                     <span class="foundry-coordinate">CRUCIBLE WORKS <b>/</b> HALL <span id="foundry-coordinate-sector">01</span></span>
-                    <button class="foundry-exit" type="button" data-action="exit-foundry">EXIT TO MENU <span aria-hidden="true">×</span></button>
+                    <div class="foundry-actions">
+                      <button class="foundry-action" type="button" data-action="pause">PAUSE</button>
+                      <button class="foundry-action" type="button" data-action="restart">RESTART</button>
+                      <button class="foundry-exit" type="button" data-action="exit-foundry">EXIT TO MENU <span aria-hidden="true">×</span></button>
+                    </div>
                   </div>
 
                   <div class="foundry-reticle" aria-hidden="true"><i></i><b></b></div>
@@ -207,13 +212,14 @@
 
                   <div class="foundry-readout">
                     <div class="foundry-readout-head"><span>FURNACE ARRAY</span><span class="foundry-readout-status" id="foundry-receiver-status">NO BEAM</span></div>
-                    <div class="foundry-readout-value"><span id="foundry-sector">01</span> <span>/</span> <b>03</b></div>
+                    <div class="foundry-readout-value"><span id="foundry-sector">01</span> <span>/</span> <b>02</b></div>
                     <div class="foundry-readout-rule"><i></i></div>
                     <div class="foundry-metrics"><span>CORE TEMP <b>1,428°C</b></span><span>SLAG FLOW <b>78%</b></span></div>
                   </div>
 
                   <section class="collector-monitor" aria-label="Moving collector activity">
                     <div class="collector-monitor-heading"><span>COLLECTOR FLEET</span><span id="collector-active-count">0 / 3 ACTIVE</span></div>
+                    <div class="collector-selected-label" id="collector-selected-label">TRACK CONTROL · COLLECTOR 01</div>
                     <div class="collector-readouts">
                       <div class="collector-readout" data-collector-status="collector-01" data-state="idle"><span class="collector-name"><i></i>COLLECTOR 01</span><b class="collector-state">WAITING</b><span class="collector-duration">0.0s</span></div>
                       <div class="collector-readout" data-collector-status="collector-02" data-state="idle"><span class="collector-name"><i></i>COLLECTOR 02</span><b class="collector-state">WAITING</b><span class="collector-duration">0.0s</span></div>
@@ -240,7 +246,21 @@
                     </div>
                     <div class="beam-status" id="beam-status" data-state="aiming" role="status" aria-live="polite" aria-atomic="true"><i></i><span>BEAM MISALIGNED</span></div>
                     <button class="mirror-align-button" type="button" data-action="mirror-align">ALIGN TO RECEIVER <span aria-hidden="true">↗</span></button>
-                    <p class="mirror-hint">CLICK A MOUNT <i>·</i> A / D TO ROTATE</p>
+                    <button class="track-switch-button" type="button" data-action="track-switch">SWITCH TRACK <kbd>T</kbd></button>
+                    <p class="mirror-hint">CLICK A MOUNT <i>·</i> A / D ROTATE <i>·</i> 1–3 SELECT COLLECTOR</p>
+                  </section>
+
+                  <section class="run-hud" aria-label="Run progress">
+                    <div class="run-hud-row"><span>ENERGY</span><strong id="energy-value">100%</strong></div>
+                    <div class="energy-meter" role="progressbar" aria-label="Available energy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i id="energy-fill"></i></div>
+                    <div class="run-hud-grid">
+                      <span>SCORE <b id="score-value">000000</b></span>
+                      <span>TIME <b id="timer-value">03:00</b></span>
+                      <span>ACTIONS <b id="action-value">0 / 5</b></span>
+                      <span>GRAVITY <b id="gravity-value">DOWN</b></span>
+                    </div>
+                    <div class="run-objective"><span>OBJECTIVE</span><strong id="run-objective">STABILIZE THE RECEIVER</strong><i class="objective-progress"><b id="objective-fill"></b></i></div>
+                    <div class="run-feedback" id="run-feedback" role="status" aria-live="polite"></div>
                   </section>
 
                   <div class="foundry-objective">
@@ -252,6 +272,17 @@
                   <div class="foundry-bottomline">
                     <span><i></i> LIVE ENVIRONMENT <b>—</b> AMBIENT SYSTEMS ONLINE</span>
                     <span>PRESS ESC TO RETURN</span>
+                  </div>
+                  <div class="game-overlay" id="game-overlay" hidden>
+                    <section class="game-overlay-card" role="dialog" aria-modal="true" aria-labelledby="game-overlay-title">
+                      <div class="eyebrow"><span class="eyebrow-line"></span> FIELD CONTROL <span class="eyebrow-code" id="game-overlay-code">RUN STATUS</span></div>
+                      <h2 id="game-overlay-title">SHIFT PAUSED.</h2>
+                      <p id="game-overlay-copy">Resume the foundry operation when ready.</p>
+                      <div class="game-overlay-actions" id="game-overlay-actions">
+                        <button class="button button-primary" type="button" data-action="resume">RESUME</button>
+                        <button class="text-button" type="button" data-action="restart">RESTART RUN</button>
+                      </div>
+                    </section>
                   </div>
                 </div>
               </section>

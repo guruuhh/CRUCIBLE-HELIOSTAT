@@ -13,21 +13,37 @@
     ambientEmberCount: 28,
   });
 
+  const GRAVITY_DIRECTIONS = [
+    { name: "DOWN", x: 0, y: 1 },
+    { name: "LEFT", x: -1, y: 0 },
+    { name: "UP", x: 0, y: -1 },
+    { name: "RIGHT", x: 1, y: 0 },
+  ];
+
   const LEVELS = [
     {
       name: "DAWNFALL REACH",
       subtitle: "THE FIRST ALIGNMENT",
       description: "Bring the dormant heliostat field online and establish a clean beam to the receiver tower.",
+      objective: "HOLD THE RECEIVER + COLLECTOR 01",
+      initialEnergy: 100,
+      timeLimit: 180,
+      targetHold: 3,
+      requiredTargets: [0],
+      requiredCollectors: ["collector-01"],
+      collectorHold: 2,
     },
     {
-      name: "BLACKGLASS BASIN",
-      subtitle: "THE MIRROR MAZE",
-      description: "Navigate a fractured mirror field and find a stable path through the basin.",
-    },
-    {
-      name: "THE CRUCIBLE",
-      subtitle: "THE FINAL TRANSFER",
-      description: "Coordinate the full array and deliver a steady transfer to the Crucible.",
+      name: "CRUCIBLE OVERLOAD",
+      subtitle: "DUAL COLLECTOR TRANSFER",
+      description: "Split the light across the moving collector fleet while managing gravity and cooling-crust hazards.",
+      objective: "STABILIZE COLLECTORS 01 + 02",
+      initialEnergy: 72,
+      timeLimit: 150,
+      targetHold: 4,
+      requiredTargets: [0, 1],
+      requiredCollectors: ["collector-01", "collector-02"],
+      collectorHold: 3,
     },
   ];
 
@@ -296,8 +312,9 @@
       this.selectedIndex = 0;
       this.animationIds = new Map();
       this.obstacles = [];
+      this.levelIndex = 0;
       this.mirrors = [
-        { id: "01", x: 0.21, y: 0.61, angle: -0.3 },
+        { id: "01", x: 0.68, y: 0.61, angle: -0.3 },
         { id: "02", x: 0.55, y: 0.61, angle: 0.12 },
         { id: "03", x: 0.88, y: 0.61, angle: 0.52 },
       ];
@@ -367,6 +384,19 @@
       return this.mirrors[this.selectedIndex];
     }
 
+    resetMirrors() {
+      const initialAngles = [-0.3, 0.12, 0.52];
+      this.mirrors.forEach((mirror, index) => {
+        const animationId = this.animationIds.get(mirror.id);
+        if (animationId !== undefined) {
+          this.animationSystem.cancel(animationId);
+          this.animationIds.delete(mirror.id);
+        }
+        mirror.angle = initialAngles[index];
+      });
+      this.selectedIndex = 0;
+    }
+
     getSun() {
       return { x: this.width * 0.12, y: this.height * 0.13 };
     }
@@ -377,6 +407,23 @@
         y: this.height * 0.527,
         radius: Math.max(12, Math.min(this.width, this.height) * 0.026),
       };
+    }
+
+    getReceivers() {
+      const receivers = [this.getReceiver()];
+      if (this.levelIndex === 1) {
+        receivers.push({
+          x: this.width * 0.82,
+          y: this.height * 0.36,
+          radius: Math.max(10, Math.min(this.width, this.height) * 0.021),
+        });
+      }
+      return receivers;
+    }
+
+    getMirrorReceiver(mirror) {
+      const receivers = this.getReceivers();
+      return receivers[this.levelIndex === 1 && mirror.id === "02" ? 1 : 0];
     }
 
     getLayout(mirror) {
@@ -463,7 +510,7 @@
       const mirror = this.getSelectedMirror();
       const layout = this.getLayout(mirror);
       const sun = this.getSun();
-      const receiver = this.getReceiver();
+      const receiver = this.getMirrorReceiver(mirror);
       const incidentAngle = Math.atan2(layout.panelY - sun.y, layout.panelX - sun.x);
       const targetAngle = Math.atan2(receiver.y - layout.panelY, receiver.x - layout.panelX);
       let surfaceAngle = (incidentAngle + targetAngle) * 0.5;
@@ -479,7 +526,8 @@
     getBeamState(mirror) {
       const layout = this.getLayout(mirror);
       const sun = this.getSun();
-      const receiver = this.getReceiver();
+      const receiver = this.getMirrorReceiver(mirror);
+      const receivers = this.getReceivers();
       const incomingX = layout.panelX - sun.x;
       const incomingY = layout.panelY - sun.y;
       const incomingLength = Math.hypot(incomingX, incomingY) || 1;
@@ -514,13 +562,20 @@
           reflectedDirection,
           rayLimit,
         );
-      const targetDistance = incomingBlocked
-        ? null
-        : this.rayCircleDistance(
-          { x: layout.panelX, y: layout.panelY },
-          reflectedDirection,
-          receiver,
-        );
+      let targetReading = null;
+      if (!incomingBlocked) {
+        for (const [targetIndex, target] of receivers.entries()) {
+          const distance = this.rayCircleDistance(
+            { x: layout.panelX, y: layout.panelY },
+            reflectedDirection,
+            target,
+          );
+          if (distance !== null && (!targetReading || distance < targetReading.distance)) {
+            targetReading = { distance, targetIndex };
+          }
+        }
+      }
+      const targetDistance = targetReading ? targetReading.distance : null;
       const reflectedBlocked = reflectedObstacle !== null
         && (targetDistance === null || reflectedObstacle.distance < targetDistance - 2);
       const targetHit = targetDistance !== null && !reflectedBlocked;
@@ -549,6 +604,7 @@
         reflectedObstacleName: reflectedBlocked ? reflectedObstacle.obstacle.name : "",
         reflectedEnd,
         targetHit,
+        targetIndex: targetHit && targetReading ? targetReading.targetIndex : -1,
         blockPoint: blockingObstacle
           ? this.pointAlongRay(
             incomingBlocked ? sun : { x: layout.panelX, y: layout.panelY },
@@ -645,6 +701,106 @@
     }
   }
 
+  class AudioSystem {
+    constructor() {
+      this.context = null;
+      this.masterGain = null;
+      this.ambience = null;
+      this.muted = false;
+      this.volume = 0.35;
+    }
+
+    start() {
+      if (!this.context) {
+        const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextConstructor) {
+          return false;
+        }
+
+        this.context = new AudioContextConstructor();
+        this.masterGain = this.context.createGain();
+        this.masterGain.gain.value = this.muted ? 0 : this.volume;
+        this.masterGain.connect(this.context.destination);
+        const lowTone = this.context.createOscillator();
+        const highTone = this.context.createOscillator();
+        const lowGain = this.context.createGain();
+        const highGain = this.context.createGain();
+        lowTone.type = "triangle";
+        lowTone.frequency.value = 46;
+        highTone.type = "sine";
+        highTone.frequency.value = 73;
+        lowGain.gain.value = 0.025;
+        highGain.gain.value = 0.009;
+        lowTone.connect(lowGain);
+        highTone.connect(highGain);
+        lowGain.connect(this.masterGain);
+        highGain.connect(this.masterGain);
+        lowTone.start();
+        highTone.start();
+        this.ambience = [lowTone, highTone];
+      }
+
+      if (this.context.state === "suspended") {
+        this.context.resume().catch((error) => {
+          console.error("Could not resume the game audio context.", error);
+        });
+      }
+      return true;
+    }
+
+    setMuted(muted) {
+      this.muted = muted;
+      this.updateMasterGain();
+    }
+
+    setVolume(volume) {
+      this.volume = Math.max(0, Math.min(1, volume));
+      this.updateMasterGain();
+    }
+
+    updateMasterGain() {
+      if (this.masterGain) {
+        this.masterGain.gain.setTargetAtTime(
+          this.muted ? 0 : this.volume,
+          this.context.currentTime,
+          0.04,
+        );
+      }
+    }
+
+    play(type) {
+      if (!this.context || this.muted) {
+        return;
+      }
+
+      const frequencies = {
+        rotate: 260,
+        track: 145,
+        light: 620,
+        hazard: 95,
+        victory: 740,
+        defeat: 80,
+      };
+      const frequency = frequencies[type];
+      if (!frequency) {
+        return;
+      }
+      const oscillator = this.context.createOscillator();
+      const gain = this.context.createGain();
+      const now = this.context.currentTime;
+      oscillator.type = type === "hazard" || type === "defeat" ? "sawtooth" : "sine";
+      oscillator.frequency.setValueAtTime(frequency, now);
+      oscillator.frequency.exponentialRampToValueAtTime(Math.max(40, frequency * 0.72), now + 0.16);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.11, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+      oscillator.connect(gain);
+      gain.connect(this.masterGain);
+      oscillator.start(now);
+      oscillator.stop(now + 0.21);
+    }
+  }
+
   class Game {
     constructor(canvas, config, shell) {
       this.canvas = canvas;
@@ -674,6 +830,22 @@
       this.heliostat = new HeliostatSystem(this.animationSystem);
       this.collisionSystem = new CollisionSystem(config.collisionCellSize);
       this.collectors = [];
+      this.audio = new AudioSystem();
+      this.runState = "menu";
+      this.currentLevelIndex = 0;
+      this.runElapsed = 0;
+      this.energy = 100;
+      this.energyCapacity = 100;
+      this.score = 0;
+      this.actionCount = 0;
+      this.gravityIndex = 0;
+      this.receiverHoldDurations = [0, 0];
+      this.runFeedback = "";
+      this.runFeedbackTime = 0;
+      this.selectedCollectorIndex = 0;
+      this.hazards = [];
+      this.onHudChange = () => {};
+      this.onRunStateChange = () => {};
       this.onCollectorChange = () => {};
       this.pointerDrag = null;
       this.onMirrorChange = () => {};
@@ -738,48 +910,279 @@
       this.onCollectorChange();
     }
 
+    setHudChangeHandler(handler) {
+      this.onHudChange = handler;
+    }
+
+    notifyHudChange() {
+      this.onHudChange();
+    }
+
+    setRunStateChangeHandler(handler) {
+      this.onRunStateChange = handler;
+    }
+
+    notifyRunStateChange() {
+      this.onRunStateChange();
+    }
+
+    get currentLevel() {
+      return LEVELS[this.currentLevelIndex];
+    }
+
+    get gravity() {
+      return GRAVITY_DIRECTIONS[this.gravityIndex];
+    }
+
+    beginLevel(levelIndex) {
+      if (!Number.isInteger(levelIndex) || !LEVELS[levelIndex]) {
+        throw new RangeError(`Unknown level index: ${levelIndex}`);
+      }
+
+      this.currentLevelIndex = levelIndex;
+      this.heliostat.levelIndex = levelIndex;
+      this.heliostat.resetMirrors();
+      this.runState = "playing";
+      this.runElapsed = 0;
+      this.energy = this.currentLevel.initialEnergy;
+      this.energyCapacity = this.currentLevel.initialEnergy;
+      this.score = 0;
+      this.actionCount = 0;
+      this.gravityIndex = 0;
+      this.receiverHoldDurations = [0, 0];
+      this.runFeedback = "";
+      this.runFeedbackTime = 0;
+      this.selectedCollectorIndex = 0;
+      this.hazards = levelIndex === 0
+        ? [{ x: 0.44, y: 0.625, width: 0.055, height: 0.035, cooldown: 0 }]
+        : [
+          { x: 0.655, y: 0.635, width: 0.075, height: 0.05, cooldown: 0 },
+          { x: 0.39, y: 0.405, width: 0.06, height: 0.04, cooldown: 0 },
+        ];
+      for (const [index, collector] of this.collectors.entries()) {
+        collector.active = true;
+        collector.data.pathIndex = 0;
+        collector.data.pathProgress = index * 0.62;
+        collector.data.illuminated = false;
+        collector.data.illuminationDuration = 0;
+        collector.data.continuousIlluminationDuration = 0;
+        collector.data.lastIlluminationDuration = 0;
+        collector.data.health = 3;
+        collector.data.hazardCooldown = 0;
+        collector.data.disabledTime = 0;
+        collector.data.transition = null;
+      }
+      this.syncCollectorsToCanvas();
+      this.setScene("foundry");
+      this.audio.start();
+      this.notifyRunStateChange();
+      this.notifyCollectorChange();
+      this.notifyHudChange();
+      this.notifyMirrorChange();
+    }
+
+    pause() {
+      if (this.runState !== "playing") {
+        return false;
+      }
+      this.runState = "paused";
+      this.notifyRunStateChange();
+      return true;
+    }
+
+    resume() {
+      if (this.runState !== "paused") {
+        return false;
+      }
+      this.runState = "playing";
+      this.lastFrameTimestamp = null;
+      this.notifyRunStateChange();
+      return true;
+    }
+
+    restart() {
+      if (this.scene === "foundry" || this.runState !== "menu") {
+        this.beginLevel(this.currentLevelIndex);
+      }
+    }
+
+    endRun(outcome) {
+      if (this.runState !== "playing") {
+        return;
+      }
+      this.runState = outcome;
+      this.audio.play(outcome === "victory" ? "victory" : "defeat");
+      this.notifyRunStateChange();
+      this.notifyHudChange();
+    }
+
+    setRunFeedback(message) {
+      this.runFeedback = message;
+      this.runFeedbackTime = 2.4;
+      this.notifyHudChange();
+    }
+
+    spendEnergy(amount) {
+      if (this.runState !== "playing") {
+        return false;
+      }
+      if (this.energy + 1e-8 < amount) {
+        this.setRunFeedback("ENERGY RESERVE TOO LOW");
+        this.audio.play("hazard");
+        return false;
+      }
+      this.energy = Math.max(0, this.energy - amount);
+      return true;
+    }
+
+    registerAction(message) {
+      this.actionCount += 1;
+      this.setRunFeedback(message);
+      if (this.actionCount % 5 === 0) {
+        this.gravityIndex = (this.gravityIndex + 1) % GRAVITY_DIRECTIONS.length;
+        this.setRunFeedback(`GRAVITY SHIFT · ${this.gravity.name}`);
+        this.audio.play("hazard");
+      }
+      this.notifyHudChange();
+    }
+
+    rotateMirror(direction) {
+      if (!this.spendEnergy(3)) {
+        return false;
+      }
+      const rotated = this.heliostat.rotateSelected(direction);
+      if (!rotated) {
+        this.energy = Math.min(this.energyCapacity, this.energy + 3);
+        return false;
+      }
+      this.audio.play("rotate");
+      this.registerAction("MIRROR ROTATED · ENERGY −3");
+      this.notifyMirrorChange();
+      return true;
+    }
+
+    alignMirror() {
+      if (!this.spendEnergy(7)) {
+        return false;
+      }
+      const aligned = this.heliostat.alignSelected();
+      if (!aligned) {
+        this.energy = Math.min(this.energyCapacity, this.energy + 7);
+        return false;
+      }
+      this.audio.play("rotate");
+      this.registerAction("MIRROR ALIGNMENT UPDATED · ENERGY −7");
+      this.notifyMirrorChange();
+      return true;
+    }
+
+    selectCollector(index) {
+      if (!Number.isInteger(index) || index < 0 || index >= this.collectors.length) {
+        return false;
+      }
+      this.selectedCollectorIndex = index;
+      this.notifyHudChange();
+      this.notifyCollectorChange();
+      return true;
+    }
+
+    selectMirror(index) {
+      if (
+        this.runState !== "playing"
+        || !Number.isInteger(index)
+        || index < 0
+        || index >= this.heliostat.getMirrors().length
+        || index === this.heliostat.selectedIndex
+      ) {
+        return false;
+      }
+      this.heliostat.select(index);
+      this.registerAction(`MIRROR ${this.heliostat.getSelectedMirror().id} SELECTED`);
+      this.notifyMirrorChange();
+      return true;
+    }
+
+    switchCollectorTrack() {
+      if (!this.spendEnergy(4)) {
+        return false;
+      }
+      const collector = this.collectors[this.selectedCollectorIndex];
+      const previousPath = collector.data.pathIndex;
+      const nextPath = (previousPath + 1) % collector.data.paths.length;
+      const progressRatio = collector.data.pathProgress / collector.data.paths[previousPath].length;
+      const currentX = collector.x;
+      const currentY = collector.y;
+      collector.data.pathIndex = nextPath;
+      collector.data.pathProgress = progressRatio * collector.data.paths[nextPath].length;
+      const destination = this.getCollectorPathPoint(
+        collector.data.paths[nextPath],
+        collector.data.pathProgress,
+      );
+      collector.data.transition = {
+        fromX: currentX,
+        fromY: currentY,
+        toX: destination.x - collector.width * 0.5,
+        toY: destination.y - collector.height * 0.5,
+        elapsed: 0,
+        duration: 0.45,
+      };
+      this.audio.play("track");
+      this.registerAction(`COLLECTOR ${collector.id.slice(-2)} TRACK SWITCHED · ENERGY −4`);
+      this.notifyHudChange();
+      return true;
+    }
+
     installCollectors() {
       const routes = [
         {
           id: "collector-01",
           speed: 0.5,
           phase: 0,
-          points: [
-            { x: 0.29, y: 0.33 },
-            { x: 0.37, y: 0.39 },
-            { x: 0.44, y: 0.45 },
-            { x: 0.49, y: 0.53 },
-            { x: 0.43, y: 0.56 },
-            { x: 0.34, y: 0.51 },
-            { x: 0.29, y: 0.42 },
+          paths: [
+            [
+              { x: 0.29, y: 0.33 }, { x: 0.37, y: 0.39 }, { x: 0.44, y: 0.45 },
+              { x: 0.49, y: 0.53 }, { x: 0.43, y: 0.56 }, { x: 0.34, y: 0.51 },
+              { x: 0.29, y: 0.42 },
+            ],
+            [
+              { x: 0.29, y: 0.33 }, { x: 0.35, y: 0.3 }, { x: 0.42, y: 0.32 },
+              { x: 0.47, y: 0.39 }, { x: 0.44, y: 0.45 }, { x: 0.35, y: 0.43 },
+              { x: 0.3, y: 0.4 },
+            ],
           ],
         },
         {
           id: "collector-02",
           speed: 0.42,
           phase: 0.8,
-          points: [
-            { x: 0.57, y: 0.51 },
-            { x: 0.64, y: 0.55 },
-            { x: 0.72, y: 0.55 },
-            { x: 0.76, y: 0.62 },
-            { x: 0.67, y: 0.66 },
-            { x: 0.58, y: 0.62 },
-            { x: 0.54, y: 0.56 },
+          paths: [
+            [
+              { x: 0.57, y: 0.51 }, { x: 0.64, y: 0.55 }, { x: 0.72, y: 0.55 },
+              { x: 0.76, y: 0.62 }, { x: 0.67, y: 0.66 }, { x: 0.58, y: 0.62 },
+              { x: 0.54, y: 0.56 },
+            ],
+            [
+              { x: 0.57, y: 0.51 }, { x: 0.63, y: 0.48 }, { x: 0.7, y: 0.49 },
+              { x: 0.75, y: 0.54 }, { x: 0.72, y: 0.58 }, { x: 0.64, y: 0.58 },
+              { x: 0.58, y: 0.56 },
+            ],
           ],
         },
         {
           id: "collector-03",
           speed: 0.47,
           phase: 1.4,
-          points: [
-            { x: 0.23, y: 0.2 },
-            { x: 0.34, y: 0.25 },
-            { x: 0.43, y: 0.31 },
-            { x: 0.46, y: 0.38 },
-            { x: 0.39, y: 0.42 },
-            { x: 0.3, y: 0.37 },
-            { x: 0.26, y: 0.29 },
+          paths: [
+            [
+              { x: 0.23, y: 0.2 }, { x: 0.34, y: 0.25 }, { x: 0.43, y: 0.31 },
+              { x: 0.46, y: 0.38 }, { x: 0.39, y: 0.42 }, { x: 0.3, y: 0.37 },
+              { x: 0.26, y: 0.29 },
+            ],
+            [
+              { x: 0.23, y: 0.2 }, { x: 0.3, y: 0.17 }, { x: 0.38, y: 0.19 },
+              { x: 0.44, y: 0.24 }, { x: 0.43, y: 0.31 }, { x: 0.34, y: 0.3 },
+              { x: 0.26, y: 0.27 },
+            ],
           ],
         },
       ];
@@ -791,7 +1194,8 @@
           width: 0,
           height: 0,
           data: {
-            path: route.points,
+            paths: route.paths,
+            pathIndex: 0,
             pathProgress: route.phase,
             speed: route.speed,
             angle: 0,
@@ -799,6 +1203,9 @@
             illuminationDuration: 0,
             continuousIlluminationDuration: 0,
             lastIlluminationDuration: 0,
+            health: 3,
+            hazardCooldown: 0,
+            disabledTime: 0,
           },
           update: (deltaTime, collector) => this.updateCollectorPosition(collector, deltaTime),
         });
@@ -814,23 +1221,41 @@
       for (const collector of this.collectors) {
         collector.width = width;
         collector.height = height;
-        const point = this.getCollectorPathPoint(collector.data.path, collector.data.pathProgress);
+        const path = collector.data.paths[collector.data.pathIndex];
+        const point = this.getCollectorPathPoint(path, collector.data.pathProgress);
         collector.x = point.x - width * 0.5;
         collector.y = point.y - height * 0.5;
         collector.previousX = collector.x;
         collector.previousY = collector.y;
-        const nextPoint = this.getCollectorPathPoint(collector.data.path, collector.data.pathProgress + 0.02);
+        const nextPoint = this.getCollectorPathPoint(path, collector.data.pathProgress + 0.02);
         collector.data.angle = Math.atan2(nextPoint.y - point.y, nextPoint.x - point.x);
       }
     }
 
     updateCollectorPosition(collector, deltaTime) {
-      const route = collector.data.path;
+      if (collector.data.disabledTime > 0) {
+        return;
+      }
+
+      const route = collector.data.paths[collector.data.pathIndex];
       collector.data.pathProgress = (collector.data.pathProgress + deltaTime * collector.data.speed) % route.length;
       const point = this.getCollectorPathPoint(route, collector.data.pathProgress);
       const nextPoint = this.getCollectorPathPoint(route, collector.data.pathProgress + 0.02);
-      collector.x = point.x - collector.width * 0.5;
-      collector.y = point.y - collector.height * 0.5;
+      let x = point.x - collector.width * 0.5;
+      let y = point.y - collector.height * 0.5;
+      if (collector.data.transition) {
+        const transition = collector.data.transition;
+        transition.elapsed = Math.min(transition.duration, transition.elapsed + deltaTime);
+        const progress = transition.elapsed / transition.duration;
+        const eased = progress * progress * (3 - 2 * progress);
+        x = transition.fromX + (x - transition.fromX) * eased;
+        y = transition.fromY + (y - transition.fromY) * eased;
+        if (progress === 1) {
+          collector.data.transition = null;
+        }
+      }
+      collector.x = x;
+      collector.y = y;
       collector.data.angle = Math.atan2(nextPoint.y - point.y, nextPoint.x - point.x);
     }
 
@@ -874,25 +1299,106 @@
       }
 
       for (const collector of this.collectors) {
+        const wasIlluminated = collector.data.illuminated;
         const bounds = {
           x: collector.x - 4,
           y: collector.y - 4,
           width: collector.width + 8,
           height: collector.height + 8,
         };
-        const illuminated = segments.some((segment) => Game.segmentIntersectsAabb(
-          segment.start,
-          segment.end,
-          bounds,
-        ));
+        const illuminated = collector.data.disabledTime <= 0
+          && segments.some((segment) => Game.segmentIntersectsAabb(
+            segment.start,
+            segment.end,
+            bounds,
+          ));
         if (illuminated) {
           collector.data.illuminationDuration += deltaTime;
           collector.data.continuousIlluminationDuration += deltaTime;
+          this.score += deltaTime * 12;
+          if (!wasIlluminated) {
+            this.audio.play("light");
+          }
         } else if (collector.data.illuminated) {
           collector.data.lastIlluminationDuration = collector.data.continuousIlluminationDuration;
           collector.data.continuousIlluminationDuration = 0;
         }
         collector.data.illuminated = illuminated;
+      }
+    }
+
+    updateHazards(deltaTime) {
+      for (const collector of this.collectors) {
+        collector.data.hazardCooldown = Math.max(0, collector.data.hazardCooldown - deltaTime);
+        collector.data.disabledTime = Math.max(0, collector.data.disabledTime - deltaTime);
+        if (collector.data.hazardCooldown > 0 || collector.data.disabledTime > 0) {
+          continue;
+        }
+
+        const hit = this.hazards.some((hazard) => {
+          const bounds = {
+            x: hazard.x * this.width,
+            y: hazard.y * this.height,
+            width: hazard.width * this.width,
+            height: hazard.height * this.height,
+          };
+          return this.collisionSystem.overlaps(collector, bounds);
+        });
+        if (!hit) {
+          continue;
+        }
+
+        collector.data.health = Math.max(0, collector.data.health - 1);
+        collector.data.hazardCooldown = 7;
+        collector.data.disabledTime = 1.5;
+        collector.data.illuminated = false;
+        collector.data.continuousIlluminationDuration = 0;
+        this.energy = Math.max(0, this.energy - 16);
+        this.score = Math.max(0, this.score - 50);
+        this.audio.play("hazard");
+        this.setRunFeedback(`COOLING CRUST STRIKE · ${collector.data.health} SERVICE CHARGES`);
+        if (collector.data.health === 0) {
+          this.endRun("defeat");
+          return;
+        }
+      }
+    }
+
+    updateRunProgress(deltaTime) {
+      this.runElapsed += deltaTime;
+      this.energy = Math.min(this.energyCapacity, this.energy + deltaTime * 1.05);
+      this.runFeedbackTime = Math.max(0, this.runFeedbackTime - deltaTime);
+      if (this.runFeedbackTime === 0) {
+        this.runFeedback = "";
+      }
+
+      const beamReadings = this.heliostat.getMirrors()
+        .map((mirror) => this.heliostat.getBeamState(mirror));
+      for (let targetIndex = 0; targetIndex < this.heliostat.getReceivers().length; targetIndex += 1) {
+        const targetLit = beamReadings.some((beam) => beam.targetHit && beam.targetIndex === targetIndex);
+        this.receiverHoldDurations[targetIndex] = targetLit
+          ? this.receiverHoldDurations[targetIndex] + deltaTime
+          : 0;
+      }
+      const targetsReady = this.currentLevel.requiredTargets.every(
+        (targetIndex) => this.receiverHoldDurations[targetIndex] >= this.currentLevel.targetHold,
+      );
+      const collectorsReady = this.currentLevel.requiredCollectors.every((id) => {
+        const collector = this.entityManager.get(id);
+        return collector && collector.data.illuminationDuration >= this.currentLevel.collectorHold;
+      });
+      if (
+        targetsReady
+        && collectorsReady
+        && this.actionCount > 0
+      ) {
+        this.score += 500;
+        this.endRun("victory");
+        return;
+      }
+
+      if (this.runElapsed >= this.currentLevel.timeLimit) {
+        this.endRun("defeat");
       }
     }
 
@@ -926,14 +1432,32 @@
     }
 
     handleMirrorPointerDown(event) {
-      if (this.scene !== "foundry" || !event.isPrimary) {
+      if (this.scene !== "foundry" || this.runState !== "playing" || !event.isPrimary) {
         return;
       }
 
       const point = this.getCanvasPoint(event);
+      const collectorIndex = point
+        ? this.collectors.findIndex((collector) => (
+          point.x >= collector.x
+          && point.x <= collector.x + collector.width
+          && point.y >= collector.y
+          && point.y <= collector.y + collector.height
+        ))
+        : -1;
+      if (collectorIndex >= 0) {
+        this.selectCollector(collectorIndex);
+        this.setRunFeedback(`COLLECTOR ${this.collectors[collectorIndex].id.slice(-2)} SELECTED`);
+        event.preventDefault();
+        return;
+      }
+      const previousSelection = this.heliostat.selectedIndex;
       const mirror = point && this.heliostat.selectAt(point.x, point.y);
       if (!mirror) {
         return;
+      }
+      if (previousSelection !== this.heliostat.selectedIndex) {
+        this.registerAction(`MIRROR ${mirror.id} SELECTED`);
       }
 
       const layout = this.heliostat.getLayout(mirror);
@@ -941,6 +1465,8 @@
         pointerId: event.pointerId,
         mirrorId: mirror.id,
         lastAngle: Math.atan2(point.y - layout.pivotY, point.x - layout.pivotX),
+        energySpent: 0,
+        changed: false,
       };
       this.canvas.setPointerCapture(event.pointerId);
       this.notifyMirrorChange();
@@ -963,8 +1489,15 @@
       const delta = HeliostatSystem.shortestAngleDifference(angle, this.pointerDrag.lastAngle);
       this.pointerDrag.lastAngle = angle;
       if (Math.abs(delta) > 0.002) {
+        const cost = Math.abs(delta) * 2.4;
+        if (!this.spendEnergy(cost)) {
+          return;
+        }
         this.heliostat.rotateBy(this.heliostat.getMirrors().indexOf(mirror), delta, false);
+        this.pointerDrag.energySpent += cost;
+        this.pointerDrag.changed = true;
         this.notifyMirrorChange();
+        this.notifyHudChange();
         event.preventDefault();
       }
     }
@@ -974,7 +1507,12 @@
         return;
       }
 
+      const drag = this.pointerDrag;
       this.pointerDrag = null;
+      if (drag.changed) {
+        this.audio.play("rotate");
+        this.registerAction(`MIRROR TURNED · ENERGY −${drag.energySpent.toFixed(1)}`);
+      }
       if (this.canvas.hasPointerCapture(event.pointerId)) {
         this.canvas.releasePointerCapture(event.pointerId);
       }
@@ -1003,6 +1541,7 @@
           entity.velocityX *= scaleX;
           entity.velocityY *= scaleY;
           entity.data.baseVelocityX *= scaleX;
+          entity.data.baseVelocityY *= scaleY;
         }
       }
       this.canvas.width = Math.round(this.width * this.pixelRatio);
@@ -1069,18 +1608,27 @@
     }
 
     update(deltaTime) {
-      this.simulationTime += deltaTime;
       if (this.scene !== "foundry") {
+        this.simulationTime += deltaTime;
+        return;
+      }
+      if (this.runState !== "playing") {
         return;
       }
 
+      this.simulationTime += deltaTime;
       this.animationSystem.update(deltaTime);
       this.notifyMirrorChange();
       this.entityManager.update(deltaTime);
       this.updateCollectorIllumination(deltaTime);
+      this.updateHazards(deltaTime);
+      if (this.runState === "playing") {
+        this.updateRunProgress(deltaTime);
+      }
       this.collisionSystem.detect(this.entityManager.getAll());
       this.entityManager.removeInactive();
       this.notifyCollectorChange();
+      this.notifyHudChange();
       this.fillAmbientParticles();
     }
 
@@ -1165,15 +1713,27 @@
     spawnEmber() {
       const size = 1.5 + this.random() * 2;
       const lifetime = 0.8 + this.random() * 1.8;
+      const gravity = this.gravity;
+      const x = gravity.x > 0
+        ? this.width * 0.05
+        : gravity.x < 0
+          ? this.width * 0.95
+          : this.width * (0.25 + this.random() * 0.58);
+      const y = gravity.y > 0
+        ? this.height * 0.18
+        : gravity.y < 0
+          ? this.height * 0.84
+          : this.height * (0.42 + this.random() * 0.32);
+      const drift = (this.random() - 0.5) * 13;
       const ember = new Entity({
         id: `ember-${this.entitySequence}`,
         kind: "ember",
-        x: this.width * (0.25 + this.random() * 0.58),
-        y: this.height * (0.76 + this.random() * 0.04),
+        x,
+        y,
         width: size,
         height: size,
-        velocityX: (this.random() - 0.5) * 13,
-        velocityY: -this.height * (0.17 + this.random() * 0.18),
+        velocityX: gravity.x * this.height * 0.15 + drift,
+        velocityY: gravity.y * this.height * 0.15,
         lifetime,
         collidable: true,
         collisionLayer: 1,
@@ -1181,10 +1741,14 @@
         data: {
           size,
           phase: this.random() * Math.PI * 2,
-          baseVelocityX: (this.random() - 0.5) * 13,
+          baseVelocityX: drift,
+          baseVelocityY: (this.random() - 0.5) * 12,
         },
         update: (unusedDeltaTime, particle) => {
-          particle.velocityX = particle.data.baseVelocityX + Math.sin(particle.age * 6 + particle.data.phase) * 7;
+          particle.velocityX = particle.data.baseVelocityX
+            + this.gravity.x * this.height * 0.15
+            + Math.sin(particle.age * 6 + particle.data.phase) * 7;
+          particle.velocityY = particle.data.baseVelocityY + this.gravity.y * this.height * 0.15;
           particle.data.opacity = Math.min(1, particle.age * 3, (particle.lifetime - particle.age) * 2);
         },
       });
@@ -1236,6 +1800,7 @@
         this.sceneEffects.secondaryGearRotation,
       );
       this.drawSlagChannel(this.sceneEffects.slagPhase);
+      this.drawCoolingCrust();
       this.drawCollectorPaths();
       this.drawHeliostatMirrors();
       this.drawCollectors();
@@ -1245,14 +1810,12 @@
     drawHeliostatMirrors() {
       const { context } = this;
       const sun = this.heliostat.getSun();
-      const receiver = this.heliostat.getReceiver();
+      const receivers = this.heliostat.getReceivers();
       const selectedMirror = this.heliostat.getSelectedMirror();
       const beamReadings = this.heliostat.getMirrors().map((mirror) => ({
         mirror,
         beam: this.heliostat.getBeamState(mirror),
       }));
-      const selectedBeam = beamReadings.find((reading) => reading.mirror === selectedMirror).beam;
-      const targetIlluminated = beamReadings.some((reading) => reading.beam.targetHit);
       const pulse = this.motionEnabled ? (Math.sin(this.simulationTime * 2.2) + 1) * 0.5 : 0.5;
 
       for (const { mirror, beam } of beamReadings) {
@@ -1286,33 +1849,44 @@
       context.arc(sun.x, sun.y, 4, 0, Math.PI * 2);
       context.stroke();
 
-      const receiverGlow = context.createRadialGradient(
-        receiver.x,
-        receiver.y,
-        1,
-        receiver.x,
-        receiver.y,
-        receiver.radius * 2.8,
-      );
-      receiverGlow.addColorStop(0, `rgba(255, 177, 80, ${targetIlluminated ? 0.5 + pulse * 0.16 : 0.12})`);
-      receiverGlow.addColorStop(1, "rgba(255, 145, 55, 0)");
-      context.fillStyle = receiverGlow;
-      context.beginPath();
-      context.arc(receiver.x, receiver.y, receiver.radius * 2.8, 0, Math.PI * 2);
-      context.fill();
-      context.strokeStyle = targetIlluminated
-        ? `rgba(255, 211, 135, ${0.7 + pulse * 0.25})`
-        : "rgba(222, 165, 90, 0.55)";
-      context.lineWidth = 2;
-      context.beginPath();
-      context.arc(receiver.x, receiver.y, receiver.radius, 0, Math.PI * 2);
-      context.stroke();
-      context.beginPath();
-      context.moveTo(receiver.x - receiver.radius * 1.45, receiver.y);
-      context.lineTo(receiver.x + receiver.radius * 1.45, receiver.y);
-      context.moveTo(receiver.x, receiver.y - receiver.radius * 1.45);
-      context.lineTo(receiver.x, receiver.y + receiver.radius * 1.45);
-      context.stroke();
+      for (const [targetIndex, receiver] of receivers.entries()) {
+        const targetIlluminated = beamReadings.some(
+          (reading) => reading.beam.targetHit && reading.beam.targetIndex === targetIndex,
+        );
+        const receiverGlow = context.createRadialGradient(
+          receiver.x,
+          receiver.y,
+          1,
+          receiver.x,
+          receiver.y,
+          receiver.radius * 2.8,
+        );
+        receiverGlow.addColorStop(0, `rgba(255, 177, 80, ${targetIlluminated ? 0.5 + pulse * 0.16 : 0.12})`);
+        receiverGlow.addColorStop(1, "rgba(255, 145, 55, 0)");
+        context.fillStyle = receiverGlow;
+        context.beginPath();
+        context.arc(receiver.x, receiver.y, receiver.radius * 2.8, 0, Math.PI * 2);
+        context.fill();
+        context.strokeStyle = targetIlluminated
+          ? `rgba(255, 211, 135, ${0.7 + pulse * 0.25})`
+          : "rgba(222, 165, 90, 0.55)";
+        context.lineWidth = 2;
+        context.beginPath();
+        context.arc(receiver.x, receiver.y, receiver.radius, 0, Math.PI * 2);
+        context.stroke();
+        context.beginPath();
+        context.moveTo(receiver.x - receiver.radius * 1.45, receiver.y);
+        context.lineTo(receiver.x + receiver.radius * 1.45, receiver.y);
+        context.moveTo(receiver.x, receiver.y - receiver.radius * 1.45);
+        context.lineTo(receiver.x, receiver.y + receiver.radius * 1.45);
+        context.stroke();
+        if (receivers.length > 1) {
+          context.fillStyle = targetIlluminated ? "#ffe0a6" : "rgba(222, 165, 90, 0.72)";
+          context.font = "7px sans-serif";
+          context.textAlign = "center";
+          context.fillText(`T${targetIndex + 1}`, receiver.x, receiver.y - receiver.radius - 6);
+        }
+      }
 
       for (const mirror of this.heliostat.getMirrors()) {
         this.drawMirrorMount(mirror, mirror === selectedMirror);
@@ -1892,28 +2466,113 @@
       context.restore();
     }
 
+    drawCoolingCrust() {
+      const { context } = this;
+      const pulse = (Math.sin(this.simulationTime * 4) + 1) * 0.5;
+      for (const hazard of this.hazards) {
+        const x = hazard.x * this.width;
+        const y = hazard.y * this.height;
+        const width = hazard.width * this.width;
+        const height = hazard.height * this.height;
+        context.save();
+        context.beginPath();
+        context.moveTo(x + width * 0.12, y);
+        context.lineTo(x + width * 0.82, y + height * 0.04);
+        context.lineTo(x + width, y + height * 0.45);
+        context.lineTo(x + width * 0.78, y + height);
+        context.lineTo(x + width * 0.16, y + height * 0.9);
+        context.lineTo(x, y + height * 0.42);
+        context.closePath();
+        const crust = context.createLinearGradient(x, y, x + width, y + height);
+        crust.addColorStop(0, "#49504b");
+        crust.addColorStop(0.5, "#252d29");
+        crust.addColorStop(1, "#111715");
+        context.fillStyle = crust;
+        context.fill();
+        context.strokeStyle = `rgba(246, 139, 67, ${0.22 + pulse * 0.24})`;
+        context.lineWidth = 1;
+        context.stroke();
+        context.strokeStyle = `rgba(255, 171, 83, ${0.2 + pulse * 0.2})`;
+        context.beginPath();
+        context.moveTo(x + width * 0.21, y + height * 0.25);
+        context.lineTo(x + width * 0.43, y + height * 0.51);
+        context.lineTo(x + width * 0.33, y + height * 0.79);
+        context.moveTo(x + width * 0.7, y + height * 0.15);
+        context.lineTo(x + width * 0.59, y + height * 0.43);
+        context.lineTo(x + width * 0.82, y + height * 0.67);
+        context.stroke();
+        context.fillStyle = `rgba(255, 188, 106, ${0.45 + pulse * 0.4})`;
+        context.font = "bold 8px sans-serif";
+        context.textAlign = "center";
+        context.fillText("!", x + width * 0.5, y - 3);
+        context.restore();
+      }
+    }
+
     drawCollectorPaths() {
       const { context } = this;
       context.save();
-      context.setLineDash([3, 8]);
-      context.lineWidth = 1;
+      context.lineCap = "round";
       for (const collector of this.collectors) {
-        const points = collector.data.path;
-        const segments = points.length * 10;
-        context.beginPath();
-        for (let step = 0; step <= segments; step += 1) {
-          const point = this.getCollectorPathPoint(points, (step / segments) * points.length);
-          if (step === 0) {
-            context.moveTo(point.x, point.y);
-          } else {
-            context.lineTo(point.x, point.y);
+        for (const [pathIndex, points] of collector.data.paths.entries()) {
+          const segments = points.length * 10;
+          const centers = [];
+          for (let step = 0; step <= segments; step += 1) {
+            centers.push(this.getCollectorPathPoint(points, (step / segments) * points.length));
+          }
+          const isActive = pathIndex === collector.data.pathIndex;
+          const isSelected = collector === this.collectors[this.selectedCollectorIndex];
+          const railGap = Math.max(2.5, Math.min(4, this.height * 0.004));
+          context.setLineDash(isActive ? [] : [4, 7]);
+          for (const railSide of [-1, 1]) {
+            context.beginPath();
+            centers.forEach((point, index) => {
+              const previous = centers[(index - 1 + segments) % segments];
+              const next = centers[(index + 1) % segments];
+              const tangentX = next.x - previous.x;
+              const tangentY = next.y - previous.y;
+              const tangentLength = Math.hypot(tangentX, tangentY) || 1;
+              const offsetX = -(tangentY / tangentLength) * railGap * railSide;
+              const offsetY = (tangentX / tangentLength) * railGap * railSide;
+              if (index === 0) {
+                context.moveTo(point.x + offsetX, point.y + offsetY);
+              } else {
+                context.lineTo(point.x + offsetX, point.y + offsetY);
+              }
+            });
+            context.closePath();
+            context.lineWidth = isSelected && isActive ? 1.8 : 1.1;
+            context.strokeStyle = isActive
+              ? collector.data.illuminated
+                ? "rgba(248, 192, 106, 0.46)"
+                : isSelected
+                  ? "rgba(199, 183, 142, 0.38)"
+                  : "rgba(199, 183, 142, 0.24)"
+              : "rgba(199, 183, 142, 0.12)";
+            context.stroke();
+          }
+
+          if (isActive) {
+            context.setLineDash([]);
+            context.beginPath();
+            const tieSpacing = Math.max(8, Math.floor(segments / 12));
+            for (let index = 0; index < segments; index += tieSpacing) {
+              const point = centers[index];
+              const previous = centers[(index - 1 + segments) % segments];
+              const next = centers[(index + 1) % segments];
+              const tangentX = next.x - previous.x;
+              const tangentY = next.y - previous.y;
+              const tangentLength = Math.hypot(tangentX, tangentY) || 1;
+              const offsetX = -(tangentY / tangentLength) * railGap;
+              const offsetY = (tangentX / tangentLength) * railGap;
+              context.moveTo(point.x - offsetX, point.y - offsetY);
+              context.lineTo(point.x + offsetX, point.y + offsetY);
+            }
+            context.lineWidth = 1;
+            context.strokeStyle = "rgba(160, 164, 146, 0.2)";
+            context.stroke();
           }
         }
-        context.closePath();
-        context.strokeStyle = collector.data.illuminated
-          ? "rgba(248, 192, 106, 0.32)"
-          : "rgba(199, 183, 142, 0.13)";
-        context.stroke();
       }
       context.restore();
     }
@@ -2234,14 +2893,34 @@
     const foundryObjectiveHeading = document.querySelector("#foundry-objective-heading");
     const foundryObjectiveCopy = document.querySelector("#foundry-objective-copy");
     const collectorActiveCount = document.querySelector("#collector-active-count");
+    const collectorSelectedLabel = document.querySelector("#collector-selected-label");
     const collectorReadouts = new Map(
       Array.from(document.querySelectorAll("[data-collector-status]"))
         .map((readout) => [readout.dataset.collectorStatus, readout]),
     );
+    const energyValue = document.querySelector("#energy-value");
+    const energyFill = document.querySelector("#energy-fill");
+    const energyMeter = document.querySelector(".energy-meter");
+    const scoreValue = document.querySelector("#score-value");
+    const timerValue = document.querySelector("#timer-value");
+    const actionValue = document.querySelector("#action-value");
+    const gravityValue = document.querySelector("#gravity-value");
+    const runObjective = document.querySelector("#run-objective");
+    const objectiveFill = document.querySelector("#objective-fill");
+    const runFeedback = document.querySelector("#run-feedback");
+    const gameOverlay = document.querySelector("#game-overlay");
+    const gameOverlayCode = document.querySelector("#game-overlay-code");
+    const gameOverlayTitle = document.querySelector("#game-overlay-title");
+    const gameOverlayCopy = document.querySelector("#game-overlay-copy");
+    const gameOverlayActions = document.querySelector("#game-overlay-actions");
+    const audioMuted = document.querySelector("#audio-muted");
+    const audioVolume = document.querySelector("#audio-volume");
     let activeLevelIndex = 0;
     let activeViewName = "play";
     let mirrorHudState = "";
     let collectorHudState = "";
+    let runHudState = "";
+    let runStateCache = "";
 
     const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -2253,7 +2932,12 @@
       }));
       const beam = beamReadings[game.heliostat.selectedIndex].beam;
       const illuminatedMirror = beamReadings.find((reading) => reading.beam.targetHit);
-      const targetIlluminated = illuminatedMirror !== undefined;
+      const receivers = game.heliostat.getReceivers();
+      const litTargetCount = receivers.filter((unusedTarget, targetIndex) => beamReadings.some(
+        (reading) => reading.beam.targetHit && reading.beam.targetIndex === targetIndex,
+      )).length;
+      const targetIlluminated = litTargetCount > 0;
+      const allTargetsIlluminated = litTargetCount === receivers.length;
       const orientation = ((mirror.angle * 180 / Math.PI) % 180 + 180) % 180;
       const alignment = Math.round(beam.alignment * 100);
       const beamStatus = beam.incomingBlocked
@@ -2271,7 +2955,7 @@
           ? "lit"
           : "aiming";
       const illuminatedMirrorId = illuminatedMirror ? illuminatedMirror.mirror.id : "";
-      const state = `${mirror.id}:${Math.round(orientation)}:${alignment}:${beamState}:${beamStatus}:${illuminatedMirrorId}`;
+      const state = `${mirror.id}:${Math.round(orientation)}:${alignment}:${beamState}:${beamStatus}:${illuminatedMirrorId}:${litTargetCount}`;
       if (state === mirrorHudState) {
         return;
       }
@@ -2286,10 +2970,12 @@
       mirrorBeamStatus.querySelector("span").textContent = beamStatus;
       receiverTargetStatus.dataset.state = targetIlluminated ? "lit" : "unlit";
       receiverTargetStatus.textContent = targetIlluminated
-        ? `TARGET LIT · MIRROR ${illuminatedMirror.mirror.id}`
-        : "TARGET UNLIT · NO BEAM";
-      foundryReceiverStatus.textContent = targetIlluminated ? "RECEIVER ACTIVE" : "NO BEAM";
-      foundryReceiverStatus.dataset.state = targetIlluminated ? "lit" : beamState === "blocked" ? "blocked" : "aiming";
+        ? receivers.length > 1
+          ? `${litTargetCount}/${receivers.length} TARGETS LIT`
+          : `TARGET LIT · MIRROR ${illuminatedMirror.mirror.id}`
+        : "TARGETS UNLIT · NO BEAM";
+      foundryReceiverStatus.textContent = `${litTargetCount}/${receivers.length} TARGET${receivers.length === 1 ? "" : "S"} ACTIVE`;
+      foundryReceiverStatus.dataset.state = allTargetsIlluminated ? "lit" : targetIlluminated ? "aiming" : beamState === "blocked" ? "blocked" : "aiming";
       foundryObjectiveHeading.textContent = targetIlluminated
         ? "FURNACE RECEIVER ACTIVE."
         : "ILLUMINATE THE RECEIVER.";
@@ -2308,25 +2994,150 @@
     function updateCollectorHud() {
       const activeCollectors = game.collectors.filter((collector) => collector.data.illuminated);
       const state = game.collectors
-        .map((collector) => `${collector.id}:${collector.data.illuminated}:${Math.floor(collector.data.illuminationDuration * 10)}`)
-        .join("|");
+        .map((collector) => `${collector.id}:${collector.data.illuminated}:${collector.data.health}:${Math.floor(collector.data.illuminationDuration * 10)}`)
+        .join("|") + `:${game.selectedCollectorIndex}`;
       if (state === collectorHudState) {
         return;
       }
       collectorHudState = state;
       collectorActiveCount.textContent = `${activeCollectors.length} / ${game.collectors.length} ACTIVE`;
+      const selectedCollector = game.collectors[game.selectedCollectorIndex];
+      collectorSelectedLabel.textContent = `TRACK CONTROL · COLLECTOR ${selectedCollector.id.slice(-2)}`;
 
       for (const collector of game.collectors) {
         const readout = collectorReadouts.get(collector.id);
         const illuminated = collector.data.illuminated;
-        readout.dataset.state = illuminated ? "lit" : "idle";
-        readout.querySelector(".collector-state").textContent = illuminated ? "ILLUMINATED" : "WAITING";
+        readout.dataset.state = collector.data.health <= 0
+          ? "disabled"
+          : illuminated
+            ? "lit"
+            : "idle";
+        readout.dataset.selected = String(collector === selectedCollector);
+        readout.querySelector(".collector-state").textContent = collector.data.health <= 0
+          ? "DISABLED"
+          : illuminated
+            ? "ILLUMINATED"
+            : collector.data.disabledTime > 0
+              ? "SERVICE"
+              : "WAITING";
         readout.querySelector(".collector-duration").textContent = `${collector.data.illuminationDuration.toFixed(1)}s`;
       }
     }
 
     game.setCollectorChangeHandler(updateCollectorHud);
     updateCollectorHud();
+
+    function updateRunHud() {
+      const remaining = Math.max(0, Math.ceil(game.currentLevel.timeLimit - game.runElapsed));
+      const minutes = Math.floor(remaining / 60);
+      const seconds = String(remaining % 60).padStart(2, "0");
+      const energyPercent = Math.round((game.energy / game.energyCapacity) * 100);
+      const litTargets = game.heliostat.getReceivers().map((unusedTarget, targetIndex) => (
+        game.heliostat.getMirrors().some((mirror) => {
+          const beam = game.heliostat.getBeamState(mirror);
+          return beam.targetHit && beam.targetIndex === targetIndex;
+        })
+      ));
+      const targetProgress = game.currentLevel.requiredTargets.length === 0
+        ? 1
+        : game.currentLevel.requiredTargets.reduce(
+          (total, targetIndex) => total + Math.min(
+            1,
+            game.receiverHoldDurations[targetIndex] / game.currentLevel.targetHold,
+          ),
+          0,
+        ) / game.currentLevel.requiredTargets.length;
+      const collectorProgress = game.currentLevel.requiredCollectors.reduce((total, id) => {
+        const collector = game.entityManager.get(id);
+        return total + Math.min(1, collector.data.illuminationDuration / game.currentLevel.collectorHold);
+      }, 0) / game.currentLevel.requiredCollectors.length;
+      const objectiveProgress = Math.min(targetProgress, collectorProgress);
+      const selectedCollector = game.collectors[game.selectedCollectorIndex];
+      const state = [
+        energyPercent,
+        Math.floor(game.score),
+        minutes,
+        seconds,
+        game.actionCount,
+        game.gravity.name,
+        game.runState,
+        Math.floor(objectiveProgress * 100),
+        game.runFeedback,
+        selectedCollector ? selectedCollector.data.pathIndex : 0,
+        litTargets.join(""),
+      ].join(":");
+      if (state === runHudState) {
+        return;
+      }
+      runHudState = state;
+      energyValue.textContent = `${energyPercent}%`;
+      energyFill.style.width = `${energyPercent}%`;
+      energyMeter.setAttribute("aria-valuenow", String(energyPercent));
+      scoreValue.textContent = String(Math.floor(game.score)).padStart(6, "0");
+      timerValue.textContent = `${String(minutes).padStart(2, "0")}:${seconds}`;
+      actionValue.textContent = `${game.actionCount % 5} / 5`;
+      gravityValue.textContent = game.gravity.name;
+      runObjective.textContent = game.currentLevel.objective;
+      objectiveFill.style.width = `${Math.floor(objectiveProgress * 100)}%`;
+      runFeedback.textContent = game.runFeedback;
+    }
+
+    function setOverlayAction(label, action, primary) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.action = action;
+      button.className = primary ? "button button-primary" : "text-button";
+      button.textContent = label;
+      gameOverlayActions.append(button);
+    }
+
+    function updateRunOverlay() {
+      if (game.runState === runStateCache) {
+        return;
+      }
+      runStateCache = game.runState;
+      if (game.runState === "paused" || game.runState === "victory" || game.runState === "defeat") {
+        gameOverlay.hidden = false;
+        gameOverlayActions.replaceChildren();
+        if (game.runState === "paused") {
+          gameOverlayCode.textContent = "PAUSED";
+          gameOverlayTitle.textContent = "SHIFT PAUSED.";
+          gameOverlayCopy.textContent = "The field is stable. Resume when you are ready.";
+          setOverlayAction("RESUME", "resume", true);
+          setOverlayAction("RESTART RUN", "restart", false);
+        } else if (game.runState === "victory") {
+          gameOverlayCode.textContent = "OBJECTIVE COMPLETE";
+          gameOverlayTitle.textContent = "CRUCIBLE STABLE.";
+          gameOverlayCopy.textContent = `Transfer complete. Final score ${Math.floor(game.score).toLocaleString("en-US")}.`;
+          if (game.currentLevelIndex + 1 < LEVELS.length) {
+            setOverlayAction("NEXT SECTOR", "next-level", true);
+          }
+          setOverlayAction("REPLAY", "restart", false);
+          setOverlayAction("MENU", "exit-foundry", false);
+        } else {
+          gameOverlayCode.textContent = "RUN TERMINATED";
+          gameOverlayTitle.textContent = "FIELD LOST.";
+          gameOverlayCopy.textContent = `The transfer failed. Final score ${Math.floor(game.score).toLocaleString("en-US")}.`;
+          setOverlayAction("RETRY", "restart", true);
+          setOverlayAction("MENU", "exit-foundry", false);
+        }
+        const firstAction = gameOverlayActions.querySelector("button");
+        if (firstAction) {
+          firstAction.focus({ preventScroll: true });
+        }
+      } else {
+        gameOverlay.hidden = true;
+      }
+    }
+
+    game.setHudChangeHandler(updateRunHud);
+    game.setRunStateChangeHandler(() => {
+      runStateCache = "";
+      updateRunOverlay();
+      updateRunHud();
+    });
+    updateRunHud();
+    updateRunOverlay();
 
     function setMotionPreference(enabled) {
       reducedMotion.checked = enabled;
@@ -2353,6 +3164,8 @@
       foundrySector.textContent = String(levelIndex + 1).padStart(2, "0");
       foundryCoordinateSector.textContent = String(levelIndex + 1).padStart(2, "0");
       foundryZoneCode.textContent = `G-17 / ${String(levelIndex + 1).padStart(2, "0")}`;
+      foundryObjectiveHeading.textContent = level.objective;
+      foundryObjectiveCopy.textContent = level.description;
     }
 
     function changeView(viewName, moveFocus) {
@@ -2414,24 +3227,54 @@
 
       const mirrorSelectButton = target.closest("[data-mirror-select]");
       if (mirrorSelectButton instanceof HTMLButtonElement) {
-        game.heliostat.select(Number(mirrorSelectButton.dataset.mirrorSelect));
-        game.notifyMirrorChange();
-        announcer.textContent = `Mirror ${game.heliostat.getSelectedMirror().id} selected`;
+        game.selectMirror(Number(mirrorSelectButton.dataset.mirrorSelect));
         return;
       }
 
       const mirrorRotateButton = target.closest("[data-mirror-rotate]");
       if (mirrorRotateButton instanceof HTMLButtonElement) {
-        game.heliostat.rotateSelected(Number(mirrorRotateButton.dataset.mirrorRotate));
-        game.notifyMirrorChange();
+        game.rotateMirror(Number(mirrorRotateButton.dataset.mirrorRotate));
         return;
       }
 
       const mirrorAlignButton = target.closest("[data-action='mirror-align']");
       if (mirrorAlignButton instanceof HTMLButtonElement) {
-        game.heliostat.alignSelected();
-        game.notifyMirrorChange();
+        game.alignMirror();
         return;
+      }
+
+      const collectorReadout = target.closest("[data-collector-status]");
+      if (collectorReadout instanceof HTMLElement) {
+        const index = game.collectors.findIndex((collector) => collector.id === collectorReadout.dataset.collectorStatus);
+        game.selectCollector(index);
+        return;
+      }
+
+      const actionButton = target.closest("[data-action]");
+      if (actionButton instanceof HTMLButtonElement) {
+        switch (actionButton.dataset.action) {
+          case "pause":
+            game.pause();
+            return;
+          case "resume":
+            game.resume();
+            return;
+          case "restart":
+            game.restart();
+            return;
+          case "track-switch":
+            game.switchCollectorTrack();
+            return;
+          case "next-level":
+            if (game.currentLevelIndex + 1 < LEVELS.length) {
+              updateLevel(game.currentLevelIndex + 1);
+              game.beginLevel(activeLevelIndex);
+              changeView("foundry", true);
+            }
+            return;
+          default:
+            break;
+        }
       }
 
       const homeButton = target.closest("[data-action='home']");
@@ -2456,6 +3299,7 @@
 
       const deploymentButton = target.closest("[data-action='deployment']");
       if (deploymentButton instanceof HTMLButtonElement) {
+        game.beginLevel(activeLevelIndex);
         changeView("foundry", true);
       }
     });
@@ -2470,23 +3314,50 @@
       accentLevel.nextElementSibling.value = `${accentLevel.value}%`;
     });
 
+    audioMuted.addEventListener("change", () => {
+      game.audio.setMuted(audioMuted.checked);
+    });
+
+    audioVolume.addEventListener("input", () => {
+      const volume = Number(audioVolume.value) / 100;
+      game.audio.setVolume(volume);
+      audioVolume.nextElementSibling.value = `${audioVolume.value}%`;
+    });
+
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && activeViewName !== "play") {
-        changeView("play", true);
+      if (event.key === "Escape") {
+        if (activeViewName === "foundry" && game.runState === "playing") {
+          game.pause();
+        } else if (activeViewName !== "play") {
+          changeView("play", true);
+        }
         return;
       }
 
-      if (activeViewName === "foundry") {
-        const key = event.key.toLowerCase();
-        if (key === "a" || key === "arrowleft") {
-          game.heliostat.rotateSelected(-1);
-          game.notifyMirrorChange();
-          event.preventDefault();
-        } else if (key === "d" || key === "arrowright") {
-          game.heliostat.rotateSelected(1);
-          game.notifyMirrorChange();
-          event.preventDefault();
-        }
+      if (
+        activeViewName !== "foundry"
+        || game.runState !== "playing"
+        || event.target instanceof HTMLInputElement
+      ) {
+        return;
+      }
+
+      const key = event.key.toLowerCase();
+      if (key === "a" || key === "arrowleft") {
+        game.rotateMirror(-1);
+        event.preventDefault();
+      } else if (key === "d" || key === "arrowright") {
+        game.rotateMirror(1);
+        event.preventDefault();
+      } else if (key === "t") {
+        game.switchCollectorTrack();
+        event.preventDefault();
+      } else if (key === "p") {
+        game.pause();
+        event.preventDefault();
+      } else if (/^[1-3]$/.test(key)) {
+        game.selectCollector(Number(key) - 1);
+        event.preventDefault();
       }
     });
 
