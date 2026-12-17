@@ -271,6 +271,15 @@ input:focus-visible {
   letter-spacing: 0.13em;
 }
 
+.foundry-topline,
+.foundry-bottomline,
+.foundry-readout,
+.collector-monitor,
+.run-hud,
+.mirror-console {
+  font-family: var(--font-label);
+}
+
 .sidebar-heading {
   margin: 0 0 21px 10px;
   color: #72807c;
