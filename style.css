@@ -1722,6 +1722,12 @@ h3 {
   pointer-events: auto;
 }
 
+.collector-readout:not([data-state="disabled"]):not([data-state="lit"]):hover {
+  border-color: rgba(var(--accent-rgb), 0.45);
+  background: rgba(var(--accent-rgb), 0.1);
+  color: #e8d2a8;
+}
+
 .collector-readout[data-selected="true"] {
   outline: 1px solid rgba(222, 165, 90, 0.6);
   outline-offset: 1px;
